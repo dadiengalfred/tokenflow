@@ -855,12 +855,12 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="flex-1 min-h-0 flex flex-col">
-              {/* Full-width Scrollable Chat Conversation: User Prompt on Left, AI Response on Right */}
-              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
-                <div className="w-full space-y-4">
-                  {/* User Prompt Message Bubble — LEFT aligned */}
-                  <div className="flex justify-start">
-                    <div className="max-w-[82%] rounded-2xl rounded-tl-sm px-4 py-3 bg-white/[0.08] border border-white/[0.12] text-sm text-white leading-relaxed">
+              {/* ChatGPT / Codex style thread: User bubble on Right, clean open System response on Left */}
+              <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
+                <div className="w-full space-y-6">
+                  {/* User's own prompt — RIGHT aligned bubble */}
+                  <div className="flex justify-end">
+                    <div className="max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.09] border border-white/[0.14] text-[14.5px] text-white leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                       <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
                         <span className="truncate">YOU · RUN {s.id.slice(0, 8)}</span>
                         <span className="whitespace-nowrap">CAP {s.budget} {unit}</span>
@@ -869,68 +869,70 @@ export default function DashboardPage() {
                     </div>
                   </div>
 
-                  {/* Assistant Generated Output — RIGHT aligned, filling the full section */}
-                  <div className="flex items-start justify-end gap-3 w-full">
-                    <div className="flex-1 min-w-0 rounded-2xl rounded-tr-sm bg-[#0d0f14] border border-white/[0.09] p-4 sm:p-5">
-                      <div className="flex items-center justify-between gap-2 mb-3">
+                  {/* System / AI Response — LEFT aligned, open full-width prose */}
+                  <div className="w-full">
+                    <div className="flex items-center justify-between gap-3 mb-2.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white flex-none">
+                          <DiamondMark className="w-3.5 h-3.5" />
+                        </span>
                         <span
                           title={modelDisplay}
-                          className="font-mono text-xs text-zinc-300 font-medium truncate"
+                          className="font-mono text-xs text-zinc-400 truncate"
                         >
-                          TokenFlow · {modelDisplay}
+                          {modelDisplay}
                         </span>
                         {s.running ? (
-                          <span className="font-mono text-[11px] text-zinc-300 whitespace-nowrap">
-                            {isHosted ? 'replaying stream…' : 'streaming…'}
-                          </span>
-                        ) : s.receipt ? (
-                          <span
-                            role="button"
-                            tabIndex={busy ? -1 : 0}
-                            className="chip whitespace-nowrap"
-                            onClick={() => {
-                              if (!busy) handleNewChat()
-                            }}
-                            onKeyDown={(e) => {
-                              if ((e.key === 'Enter' || e.key === ' ') && !busy) {
-                                e.preventDefault()
-                                handleNewChat()
-                              }
-                            }}
-                          >
-                            + New chat
+                          <span className="font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                            · {isHosted ? 'replaying stream…' : status + '…'}
                           </span>
                         ) : null}
                       </div>
 
-                      <div className="w-full rounded-xl bg-[#060709] border border-white/[0.06] p-4 sm:p-5 min-h-[300px] font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words text-zinc-100">
-                        {s.text ? (
-                          <>
-                            {s.text}
-                            {s.running && !s.settling ? (
-                              <span className="tf-cursor" aria-hidden="true" />
-                            ) : null}
-                          </>
-                        ) : (
-                          <span className="text-zinc-500">
-                            {s.running
-                              ? status === 'Generating'
-                                ? 'Generating the first batch…'
-                                : status + '…'
-                              : 'No output received.'}
-                          </span>
-                        )}
-                      </div>
+                      {!s.running && s.receipt ? (
+                        <span
+                          role="button"
+                          tabIndex={busy ? -1 : 0}
+                          className="chip whitespace-nowrap"
+                          onClick={() => {
+                            if (!busy) handleNewChat()
+                          }}
+                          onKeyDown={(e) => {
+                            if ((e.key === 'Enter' || e.key === ' ') && !busy) {
+                              e.preventDefault()
+                              handleNewChat()
+                            }
+                          }}
+                        >
+                          + New chat
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="w-8 h-8 rounded-xl bg-white/[0.08] border border-white/[0.16] grid place-items-center text-white flex-none mt-0.5">
-                      <DiamondMark className="w-4 h-4" />
+
+                    <div className="w-full pl-0 sm:pl-8 text-[15px] leading-[1.8] whitespace-pre-wrap break-words text-zinc-100 min-h-[200px]">
+                      {s.text ? (
+                        <>
+                          {s.text}
+                          {s.running && !s.settling ? (
+                            <span className="tf-cursor" aria-hidden="true" />
+                          ) : null}
+                        </>
+                      ) : (
+                        <span className="text-zinc-500 font-mono text-sm">
+                          {s.running
+                            ? status === 'Generating'
+                              ? 'Generating the first batch…'
+                              : status + '…'
+                            : 'No output received.'}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
               </div>
 
               {/* Pinned Full-Width Bottom Composer Bar */}
-              <div className="flex-none px-4 sm:px-6 pb-4 pt-2 border-t border-white/[0.06] bg-[#0a0b0f]/92 backdrop-blur-md">
+              <div className="flex-none px-5 sm:px-8 pb-4 pt-2 border-t border-white/[0.06] bg-[#0a0b0f]/92 backdrop-blur-md">
                 <div className="w-full">
                   {error ? (
                     <p
