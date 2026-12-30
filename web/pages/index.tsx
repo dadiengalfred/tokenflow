@@ -802,7 +802,7 @@ export default function LandingPage() {
           <div className="max-w-[1140px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-zinc-500">
             <div className="flex items-center gap-2 text-zinc-300">
               <DiamondMark className="w-4 h-4" />
-              <span>TokenFlow · Interruption-safe AI payments on Stellar Soroban</span>
+              <span>TokenFlow · AI payments for acknowledged output on Stellar Soroban</span>
             </div>
             <div className="flex items-center gap-5">
               <Link href="/dashboard" className="text-white hover:text-emerald-300 transition-colors">
