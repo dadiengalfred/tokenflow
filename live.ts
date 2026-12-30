@@ -32,7 +32,7 @@ import {verifier} from './boundary.ts'
 import { deliver } from './api.ts'
 import { submit } from './journal.ts'
 import { transfers } from './verify.ts'
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, existsSync } from 'node:fs'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -235,20 +235,34 @@ async function run() {
   let cloudStream: CloudStreamSession | null = null
   let activeModelHash = model
   let activeTokenizer = tokenizer
-  if (useCloud) {
-    cloudStream = await connectCloudStream(prompt, limit, undefined, preferredProvider)
+  const pinned = get('meter-source')
+  if (pinned) {
+    activeTokenizer=pinned
+    activeModelHash=pinned===tokenizer ? model : sha(pinned)
+  } else if (useCloud && !get('close') && !get('close_start') && !existsSync(v.dir+'/gateway.sqlite') && !existsSync(v.dir+'/cancel')) {
+    const ctl=new AbortController()
+    const timer=setInterval(()=>{if(existsSync(v.dir+'/cancel'))ctl.abort()},50)
+    try{
+      cloudStream = await connectCloudStream(prompt, limit, ctl.signal, preferredProvider)
+    } catch(error) {
+      if(!ctl.signal.aborted) throw error
+    } finally {clearInterval(timer)}
     if (cloudStream) {
       activeModelHash = cloudStream.provider.modelHash
       activeTokenizer = cloudStream.provider.descriptor
       console.log('MODEL ' + cloudStream.provider.label)
     } else {
       console.log('cloud providers unavailable, falling back to local Qwen2.5')
-      await preflight()
+      if(!existsSync(v.dir+'/cancel')){
+        try{ await preflight() }
+        catch {writeFileSync(v.dir+'/cancel','');console.log('PROVIDER_ERROR')}
+      }
       console.log('MODEL ' + tokenizer.split('@')[0])
     }
   } else if (real) {
     console.log('MODEL ' + tokenizer.split('@')[0])
   }
+  if(real&&!pinned)put('meter-source',activeTokenizer)
   const terms = {
     session: v.id,
     request: v.id + (real ? '-qwen' : '-fixture'),

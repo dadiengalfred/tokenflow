@@ -3,7 +3,7 @@ import path from 'node:path'
 import { tokenizer } from './protocol'
 
 export type ModelOption = {
-  id: 'openai' | 'nvidia' | 'qwen'
+  id: 'nvidia' | 'qwen'
   label: string
   subtitle: string
   available: boolean
@@ -82,8 +82,6 @@ export async function provider(force = false): Promise<ProviderState> {
   const fileEnv = readLocalEnv()
   const get = (k: string) => process.env[k] || fileEnv[k] || ''
 
-  const hasOpenAI = Boolean(get('OPENAI_API_KEY'))
-  const openaiModel = get('OPENAI_MODEL') || 'gpt-4.1-mini'
   const hasNvidia = Boolean(get('NVIDIA_API_KEY'))
   const nvidiaModel = (get('NVIDIA_MODEL') || 'nvidia/nemotron-3-ultra-550b-a55b')
     .split('/')
@@ -92,21 +90,15 @@ export async function provider(force = false): Promise<ProviderState> {
 
   const models: ModelOption[] = [
     {
-      id: 'openai',
-      label: `OpenAI · ${openaiModel}`,
-      subtitle: 'Primary · Cloud fast stream',
-      available: hasOpenAI,
-    },
-    {
       id: 'nvidia',
       label: `NVIDIA · ${nvidiaModel}`,
-      subtitle: 'Fallback 1 · Cloud Ultra 550B',
+      subtitle: 'Primary · Cloud Ultra 550B',
       available: hasNvidia,
     },
     {
       id: 'qwen',
       label: tokenizer.split('@')[0],
-      subtitle: 'Fallback 2 · Local CPU pinned GGUF',
+      subtitle: 'Fallback · Local CPU pinned GGUF',
       available: local.ok,
     },
   ]
@@ -115,16 +107,9 @@ export async function provider(force = false): Promise<ProviderState> {
 
   if (available.length > 0) {
     const [primary, ...rest] = available
-    const buildLabel =
-      hasOpenAI
-        ? rest.length
-          ? `OpenAI + ${rest.length} fallback${rest.length > 1 ? 's' : ''}`
-          : 'OpenAI API'
-        : hasNvidia
-          ? rest.length
-            ? 'NVIDIA + local fallback'
-            : 'NVIDIA NIM'
-          : local.build
+    const buildLabel = hasNvidia
+      ? rest.length ? 'NVIDIA + local fallback' : 'NVIDIA NIM'
+      : local.build
     return (state = {
       time: Date.now(),
       ready: true,

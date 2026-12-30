@@ -7,7 +7,7 @@ import { channel as method } from '@stellar/mpp/channel'
 import { buildCommitmentMessage } from './vendor/dist/channel/commitment.js'
 import { quote, deposit } from './rail.ts'
 
-import { type Output, model, tokenizer } from './model.ts'
+import { type Output, model, tokenizer, outputUnits, reconstructCloud } from './model.ts'
 export type Terms = {
   inference?: {
     model: string
@@ -68,7 +68,7 @@ function binding(b: Batch) {
       b.terms,
       b.index,
       b.digest,
-      b.output ? [sha(json(b.output.ids)), b.output.eof] : 'fixture-unicode-v1',
+      b.output ? [sha(json(b.output.cloud ?? b.output.ids)), b.output.eof] : 'fixture-unicode-v1',
       b.units,
       b.previous,
       b.amount,
@@ -83,19 +83,29 @@ function validate(t: Terms, b: Batch) {
     const isLocalModel =
       t.inference.model === model && t.inference.tokenizer === tokenizer
     const isCloudModel =
-      t.inference.tokenizer.startsWith('cloud:') &&
+      /^cloud:(openai|nvidia):logprobs-v1:[^:]+:[0-9a-f]{64}$/.test(t.inference.tokenizer) &&
       t.inference.model === sha(t.inference.tokenizer)
     assert(
       (isLocalModel || isCloudModel) && t.inference.price === '10000',
     )
     assert(
       o &&
-        o.ids.length === b.units &&
+        outputUnits(o) === b.units &&
         b.units > 0 &&
         b.units <= 25 &&
         typeof o.eof === 'boolean',
     )
-    assert(o.ids.every((x) => Number.isSafeInteger(x) && x >= 0 && x < 151643))
+    if (isCloudModel) {
+      reconstructCloud(o, BigInt(b.previous))
+      if (o.cloud?.emptyStop) {
+        assert(t.inference.tokenizer.startsWith('cloud:nvidia:logprobs-v1:'))
+        assert(o.cloud.completionTokens! <= t.limit)
+      }
+      if (BigInt(b.amount) === BigInt(t.limit) * 10000n) assert(o.eof)
+    } else {
+      assert(!o.cloud && Array.isArray(o.ids))
+      assert(o.ids.every((x) => Number.isSafeInteger(x) && x >= 0 && x < 151643))
+    }
     assert(
       b.text === o.text &&
         b.text.isWellFormed() &&
@@ -278,8 +288,8 @@ export function meter(path: string, t: Terms) {
       assert(Boolean(output) === Boolean(t.inference))
       const price = output
         ? {
-            units: output.ids.length,
-            amount: String(quote(BigInt(s.total), BigInt(output.ids.length))),
+            units: outputUnits(output),
+            amount: String(quote(BigInt(s.total), BigInt(outputUnits(output)))),
           }
         : expected(t, index, s.total)
       const text = output?.text ?? fixture(index, price.units)

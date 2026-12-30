@@ -1,3 +1,4 @@
+import {approve,acknowledged} from '../../lib/delivery'
 import { provider } from '../../lib/provider'
 import { money, unitPrice, deposit, promptBytes } from '../../lib/protocol'
 import type { NextApiRequest, NextApiResponse } from 'next'
@@ -142,7 +143,18 @@ export default async function handler(
   if (req.method === 'POST') {
     const { action, prompt, mode, budget, sessionId, preferredProvider } = req.body ?? {}
 
+    if(action==='ack'){
+      if(!s.running || s.settling || sessionId!==s.id || s.n!==s.offer?.units ||
+         !approve(base+s.id,s.offer,req.body.ticket,req.body.units))return res.status(409).end()
+      return res.status(204).end()
+    }
     if (action === 'stop' && s.running) {
+      if(sessionId!==s.id)return res.status(409).end()
+      // If the rendered ACK is still in flight, carry that same ticket
+      // through cancellation. Never approve an unseen or later offer.
+      const delivery=req.body.delivery
+      if(delivery && s.offer && s.n===s.offer.units && !s.settling)
+        approve(base+s.id,s.offer,delivery.ticket,delivery.units)
       write(base + s.id + '/cancel')
       s.cancel = true
     } else if (action === 'new') {
@@ -175,11 +187,9 @@ export default async function handler(
           Number(budget) <= 0
         )
           return res.status(400).end()
-        const chosen =
-          typeof preferredProvider === 'string' &&
-          ['auto', 'openai', 'nvidia', 'qwen'].includes(preferredProvider)
-            ? preferredProvider
-            : 'auto'
+        const chosen = preferredProvider ?? 'auto'
+        if (!['auto', 'nvidia', 'qwen'].includes(chosen))
+          return res.status(400).end()
         const pInfo = await provider(true)
         if (!pInfo.ready) return res.status(503).end()
         if (
@@ -240,6 +250,8 @@ export default async function handler(
 
   if (s.running) write(base + s.id + '/heartbeat')
 
+  if(s.id && existsSync(base+s.id+'/cancel'))s.cancel=true
+  if(s.offer && acknowledged(base+s.id,s.offer))s.displayedAck=s.offer.units
   const history = historyIds
     .map((id) => (id === s.id ? s : tryRead(id)))
     .filter((item): item is any => Boolean(item && item.id))

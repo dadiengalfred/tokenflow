@@ -11,7 +11,8 @@ export const sha = (x: string | Buffer) =>
 export const defaultPrompt =
   'Write a short story about a lighthouse that dreams of sailing. Use four vivid sentences.'
 
-export type Output = {
+export type LocalOutput = {
+  cloud?: never
   ids: number[]
   text: string
   eof: boolean
@@ -29,7 +30,7 @@ export type CloudProviderConfig = {
 }
 
 export type CloudStreamSession = {
-  provider: CloudProviderConfig
+  provider: Omit<CloudProviderConfig, 'apiKey' | 'baseUrl'>
   nextBatch: (max: number, signal: AbortSignal) => Promise<Output>
   close: () => void
 }
@@ -48,7 +49,10 @@ function readEnvFile(): Record<string, string> {
         if (!line || line.startsWith('#') || !line.includes('=')) continue
         const idx = line.indexOf('=')
         const k = line.slice(0, idx).trim()
-        const v = line.slice(idx + 1).trim().replace(/^["']|["']$/g, '')
+        const v = line
+          .slice(idx + 1)
+          .trim()
+          .replace(/^["']|["']$/g, '')
         if (k && !(k in out)) out[k] = v
       }
     } catch {}
@@ -61,29 +65,8 @@ function envVar(name: string, fileEnv: Record<string, string>) {
 }
 
 export function getCloudProviders(preferred = 'auto'): CloudProviderConfig[] {
-  if (process.env.TF_NO_MODEL === '1' || preferred === 'qwen') return []
+  if (process.env.TF_NO_MODEL === '1' || !['auto', 'nvidia'].includes(preferred)) return []
   const fileEnv = readEnvFile()
-  const list: CloudProviderConfig[] = []
-
-  const openaiKey = envVar('OPENAI_API_KEY', fileEnv)
-  let openaiCfg: CloudProviderConfig | null = null
-  if (openaiKey) {
-    const modelName = envVar('OPENAI_MODEL', fileEnv) || 'gpt-4.1-mini'
-    const baseUrl = (
-      envVar('OPENAI_BASE_URL', fileEnv) || 'https://api.openai.com/v1'
-    ).replace(/\/+$/, '')
-    const descriptor = `cloud:openai:${modelName}`
-    openaiCfg = {
-      id: 'openai',
-      label: `OpenAI · ${modelName}`,
-      baseUrl,
-      apiKey: openaiKey,
-      modelName,
-      descriptor,
-      modelHash: sha(descriptor),
-    }
-  }
-
   const nvidiaKey = envVar('NVIDIA_API_KEY', fileEnv)
   let nvidiaCfg: CloudProviderConfig | null = null
   if (nvidiaKey) {
@@ -105,168 +88,319 @@ export function getCloudProviders(preferred = 'auto'): CloudProviderConfig[] {
     }
   }
 
-  if (preferred === 'nvidia') {
-    if (nvidiaCfg) list.push(nvidiaCfg)
-    if (openaiCfg) list.push(openaiCfg)
-  } else {
-    if (openaiCfg) list.push(openaiCfg)
-    if (nvidiaCfg) list.push(nvidiaCfg)
+  return nvidiaCfg ? [nvidiaCfg] : []
+}
+
+// One entry per sampled content token. The original bytes preserve BPE tokens
+// which end partway through a Unicode scalar. Never invent numeric vocabulary IDs.
+export type CloudOutput = {
+  text: string
+  pieces: string[]
+  eof: boolean
+  cloud: {
+    bytes: number[][]
+    offset: number
+    completionTokens?: number
+    emptyStop?: true
   }
-
-  return list
+  ids?: never
+}
+export type Output = LocalOutput | CloudOutput
+export function outputUnits(o: Output) {
+  return o.cloud ? o.cloud.bytes.length : o.ids.length
 }
 
-export function pieceId(piece: string): number {
-  const digest = createHash('sha256').update(piece).digest()
-  return (digest.readUInt32BE(0) % 151641) + 1
+function decodeTokens(tokens: number[][], final: boolean) {
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+  const pieces = tokens.map((bytes) => {
+    assert(Array.isArray(bytes) && bytes.length > 0 && bytes.length <= 4096)
+    assert(bytes.every((x) => Number.isInteger(x) && x >= 0 && x <= 255))
+    return decoder.decode(Uint8Array.from(bytes), { stream: true })
+  })
+  if (final) decoder.decode()
+  return pieces
 }
 
-function splitPieces(chunk: string): string[] {
-  if (!chunk) return []
-  const raw = chunk.match(/\s*\S+|\s+/g) ?? []
-  const out: string[] = []
-  for (const seg of raw) {
-    if (seg.length <= 10) {
-      out.push(seg)
-    } else {
-      for (let i = 0; i < seg.length; i += 6) out.push(seg.slice(i, i + 6))
+export function reconstructCloud(o: Output, previous: bigint) {
+  assert(o.cloud && o.ids === undefined && typeof o.eof === 'boolean')
+  const { bytes, offset, completionTokens } = o.cloud
+  assert(Array.isArray(bytes) && bytes.length > 0 && bytes.length <= 25)
+  assert(
+    Number.isSafeInteger(offset) &&
+      offset >= 0 &&
+      BigInt(offset) * 10000n === previous,
+  )
+  assert(
+    o.cloud.emptyStop === undefined || (o.eof && o.cloud.emptyStop === true),
+  )
+  assert.equal(
+    completionTokens,
+    o.eof ? offset + bytes.length + Number(!!o.cloud.emptyStop) : undefined,
+  )
+  const pieces = decodeTokens(bytes, true)
+  assert.deepEqual(pieces, o.pieces)
+  assert(o.text.length && o.text.isWellFormed() && !o.text.includes('\ufffd'))
+  assert.equal(pieces.join(''), o.text)
+}
+
+async function* events(body: NonNullable<Response['body']>) {
+  let pending = ''
+  for await (const part of body.pipeThrough(
+    new TextDecoderStream('utf-8', { fatal: true }),
+  )) {
+    pending += part
+    assert(pending.length <= 2_000_000)
+    let end
+    while ((end = pending.indexOf('\n')) >= 0) {
+      const line = pending.slice(0, end).trim()
+      pending = pending.slice(end + 1)
+      if (!line || line.startsWith(':')) continue
+      assert(line.startsWith('data:'))
+      const payload = line.slice(5).trim()
+      if (payload === '[DONE]') return
+      yield JSON.parse(payload)
     }
   }
-  return out
+  if (pending.trim() !== 'data: [DONE]')
+    throw Error('truncated provider stream')
 }
 
-export function reconstructCloud(ids: number[], pieces: string[], text: string) {
-  assert(
-    ids.length > 0 &&
-      ids.length === pieces.length &&
-      pieces.join('') === text &&
-      text.isWellFormed() &&
-      !text.includes('\ufffd') &&
-      text.length > 0 &&
-      ids.every((id, idx) => id === pieceId(pieces[idx]) && id > 0 && id < 151643),
-    'cloud token reconstruction failed',
-  )
-}
-
-async function openProviderSSE(
+export async function openProviderSSE(
   cfg: CloudProviderConfig,
   prompt: string,
   limit: number,
   signal?: AbortSignal,
 ): Promise<CloudStreamSession> {
+  assert(Number.isSafeInteger(limit) && limit > 0 && limit <= 1000)
   const ctl = new AbortController()
   const onAbort = () => ctl.abort()
+  signal?.throwIfAborted()
   signal?.addEventListener('abort', onAbort, { once: true })
-
-  const timeoutMs = Number(process.env.LLM_TIMEOUT_MS || 30000)
-  const connectSignal = AbortSignal.any([
-    ctl.signal,
-    AbortSignal.timeout(Math.min(timeoutMs, 15000)),
-  ])
-
-  const body: Record<string, unknown> = {
-    model: cfg.modelName,
-    stream: true,
-    max_tokens: limit,
-    temperature: 0.4,
-    messages: [{ role: 'user', content: prompt }],
+  const close = () => {
+    ctl.abort()
+    signal?.removeEventListener('abort', onAbort)
   }
-  if (cfg.id === 'nvidia') {
-    body.chat_template_kwargs = { enable_thinking: false }
-  }
-
-  const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${cfg.apiKey}`,
-    },
-    body: JSON.stringify(body),
-    signal: connectSignal,
-  })
-  if (!res.ok || !res.body) {
-    throw Error(`${cfg.id} http ${res.status}`)
-  }
-
-  const reader = res.body
-    .pipeThrough(new TextDecoderStream('utf-8', { fatal: false }))
-    .getReader()
-
-  let pending = ''
-  let streamEnded = false
-  const queue: string[] = []
-
-  async function pumpOnce(batchSignal?: AbortSignal): Promise<boolean> {
-    if (streamEnded) return false
-    const onBatchAbort = () => ctl.abort()
-    batchSignal?.addEventListener('abort', onBatchAbort, { once: true })
+  let timeout: ReturnType<typeof setTimeout>
+  const timed = async <T>(fn: () => Promise<T>) => {
+    timeout = setTimeout(onAbort, Number(process.env.LLM_TIMEOUT_MS || 30000))
     try {
-      const { value, done } = await reader.read()
-      if (done) {
-        streamEnded = true
-        return false
-      }
-      pending += value
-      const lines = pending.split('\n')
-      pending = lines.pop() ?? ''
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed.startsWith('data:')) continue
-        const payload = trimmed.slice(5).trim()
-        if (payload === '[DONE]') {
-          streamEnded = true
-          return false
-        }
-        try {
-          const parsed = JSON.parse(payload)
-          const delta = parsed?.choices?.[0]?.delta?.content
-          if (typeof delta === 'string' && delta.length > 0) {
-            for (const p of splitPieces(delta)) queue.push(p)
-          }
-          if (parsed?.choices?.[0]?.finish_reason) {
-            streamEnded = true
-          }
-        } catch {}
-      }
-      return true
+      return await fn()
     } finally {
-      batchSignal?.removeEventListener('abort', onBatchAbort)
+      clearTimeout(timeout)
     }
   }
-
-  // Wait for first non-empty content piece before committing to this provider
-  // so dead/empty/rate-limited streams cleanly fall back to the next provider.
-  while (queue.length === 0 && !streamEnded) {
-    const ok = await pumpOnce(connectSignal)
-    if (!ok) break
-  }
-  if (queue.length === 0) {
-    ctl.abort()
-    throw Error(`${cfg.id} empty stream`)
-  }
-
-  return {
-    provider: cfg,
-    async nextBatch(max: number, batchSignal: AbortSignal): Promise<Output> {
-      assert(max > 0 && max <= 25)
-      while (queue.length < max && !streamEnded) {
-        if (batchSignal.aborted) throw new DOMException('Aborted', 'AbortError')
-        const ok = await pumpOnce(batchSignal)
-        if (!ok) break
+  try {
+    const res = await timed(() =>
+      fetch(cfg.baseUrl + '/chat/completions', {
+        method: 'POST',
+        redirect: 'error',
+        signal: ctl.signal,
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + cfg.apiKey,
+        },
+        body: JSON.stringify({
+          model: cfg.modelName,
+          stream: true,
+          logprobs: true,
+          stream_options: { include_usage: true },
+          max_tokens: limit,
+          temperature: 0.4,
+          messages: [{ role: 'user', content: prompt }],
+          ...(cfg.id === 'nvidia'
+            ? { chat_template_kwargs: { enable_thinking: false } }
+            : {}),
+        }),
+      }),
+    )
+    if (!res.ok || !res.body) throw Error('provider unavailable')
+    const stream = events(res.body)
+    const queue: number[][] = []
+    let emptyStop = false
+    let text = '',
+      offset = 0,
+      finished = false,
+      done = false,
+      usage: number | undefined
+    let responseId = '',
+      actualModel = ''
+    async function pump() {
+      ctl.signal.throwIfAborted()
+      const item = await timed(() => stream.next())
+      if (item.done) {
+        assert(
+          finished && usage === offset + queue.length + Number(emptyStop),
+          'missing or inconsistent final usage',
+        )
+        assert.equal(decodeTokens(queue, true).join(''), text)
+        done = true
+        return
       }
-      if (batchSignal.aborted) throw new DOMException('Aborted', 'AbortError')
-      const pieces = queue.splice(0, max)
-      const text = pieces.join('')
-      const ids = pieces.map(pieceId)
-      const eof = streamEnded && queue.length === 0
-      if (pieces.length > 0) reconstructCloud(ids, pieces, text)
-      return { ids, text, eof, pieces }
-    },
-    close() {
-      ctl.abort()
-      reader.cancel().catch(() => {})
-      signal?.removeEventListener('abort', onAbort)
-    },
+      const d = item.value
+      assert(
+        !d.error &&
+          typeof d.id === 'string' &&
+          d.id &&
+          typeof d.model === 'string',
+      )
+      responseId ||= d.id
+      actualModel ||= d.model
+      assert(d.id === responseId && d.model === actualModel)
+      assert(
+        actualModel === cfg.modelName ||
+          (cfg.id === 'openai' &&
+            actualModel.startsWith(cfg.modelName + '-') &&
+            /^-\d{4}-\d{2}-\d{2}$/.test(
+              actualModel.slice(cfg.modelName.length),
+            )),
+      )
+      assert(Array.isArray(d.choices) && d.choices.length <= 1)
+      if (d.choices.length) {
+        const c = d.choices[0],
+          delta = c.delta
+        assert(
+          !finished &&
+            c.index === 0 &&
+            delta &&
+            !delta.refusal &&
+            !delta.tool_calls &&
+            !delta.function_call &&
+            !delta.reasoning_content &&
+            !delta.reasoning,
+        )
+        const content = delta.content ?? ''
+        assert(typeof content === 'string')
+        text += content
+        assert(text.length <= limit * 4096)
+        const records = c.logprobs?.content ?? []
+        assert(
+          Array.isArray(records) &&
+            offset + queue.length + records.length <= limit,
+        )
+        for (const token of records) {
+          assert(
+            typeof token.token === 'string' && Number.isFinite(token.logprob),
+          )
+          // Nemotron can include a zero-content terminal sample in usage.
+          // Only this exact last record can be excluded from delivered tokens.
+          if (
+            cfg.id === 'nvidia' &&
+            c.finish_reason === 'stop' &&
+            token === records.at(-1) &&
+            token.token === '' &&
+            token.bytes === null
+          ) {
+            emptyStop = true
+            continue
+          }
+          assert(Array.isArray(token.bytes) && token.bytes.length > 0)
+          queue.push(token.bytes)
+        }
+        if (c.finish_reason != null) {
+          assert(['stop', 'length'].includes(c.finish_reason))
+          finished = true
+        }
+      }
+      if (d.usage != null) {
+        const u = d.usage
+        assert(
+          finished &&
+            usage === undefined &&
+            Number.isSafeInteger(u.completion_tokens),
+        )
+        assert(
+          u.completion_tokens === offset + queue.length + Number(emptyStop) &&
+            u.completion_tokens <= limit,
+        )
+        for (const k of [
+          'reasoning_tokens',
+          'audio_tokens',
+          'rejected_prediction_tokens',
+        ])
+          assert((u.completion_tokens_details?.[k] ?? 0) === 0)
+        usage = u.completion_tokens
+      }
+    }
+    // Wait for matching text and token evidence before choosing a provider.
+    while (!done) {
+      await pump()
+      const decoded = decodeTokens(queue, false).join('')
+      if (decoded && text.startsWith(decoded)) break
+      assert(decoded.startsWith(text) || text.startsWith(decoded))
+      if (finished && !queue.length) throw Error('no content token records')
+    }
+    assert(queue.length)
+    const descriptor =
+      'cloud:' + cfg.id + ':logprobs-v1:' + actualModel + ':' + sha(responseId)
+    const provider = {
+      id: cfg.id,
+      label: cfg.label,
+      modelName: actualModel,
+      descriptor,
+      modelHash: sha(descriptor),
+    }
+    return {
+      provider,
+      close,
+      async nextBatch(max, batchSignal) {
+        assert(Number.isSafeInteger(max) && max > 0 && max <= 25)
+        batchSignal.addEventListener('abort', onAbort, { once: true })
+        try {
+          batchSignal.throwIfAborted()
+          ctl.signal.throwIfAborted()
+          // One-token lookahead keeps an exact-size final batch unsigned
+          // until usage arrives. Chunks and token records may straddle events.
+          while (
+            !done &&
+            (finished ||
+              queue.length <= max ||
+              offset + queue.length === limit ||
+              decodeTokens(queue.slice(0, max), false).join('').length >
+                text.length)
+          )
+            await pump()
+          batchSignal.throwIfAborted()
+          ctl.signal.throwIfAborted()
+          const pieces = decodeTokens(queue.slice(0, max), false)
+          let decoded = pieces.join('')
+          assert(decoded && text.startsWith(decoded))
+          const length = Buffer.byteLength(decoded)
+          let size = 0,
+            n = 0
+          while (size < length) size += queue[n++].length
+          while (n && size !== Buffer.byteLength(decoded)) {
+            size -= queue[--n].length
+            decoded = pieces.slice(0, n).join('')
+          }
+          assert(n > 0 && decoded && n <= max, 'unsafe UTF-8 boundary')
+          const bytes = queue.splice(0, n)
+          const eof = done && !queue.length
+          const out: CloudOutput = {
+            text: decoded,
+            pieces: pieces.slice(0, n),
+            eof,
+            cloud: {
+              offset,
+              bytes,
+              ...(eof ? { completionTokens: usage } : {}),
+              ...(eof && emptyStop ? { emptyStop: true as const } : {}),
+            },
+          }
+          reconstructCloud(out, BigInt(offset) * 10000n)
+          text = text.slice(decoded.length)
+          offset += n
+          return out
+        } catch (e) {
+          close()
+          throw e
+        } finally {
+          batchSignal.removeEventListener('abort', onAbort)
+        }
+      },
+    }
+  } catch (e) {
+    close()
+    throw e
   }
 }
 
@@ -282,12 +416,9 @@ export async function connectCloudStream(
       const session = await openProviderSSE(cfg, prompt, limit, signal)
       console.log('PROVIDER', cfg.id, cfg.modelName)
       return session
-    } catch (err) {
-      console.log(
-        'provider fallback from',
-        cfg.id,
-        err instanceof Error ? err.message : 'failed',
-      )
+    } catch {
+      signal?.throwIfAborted()
+      console.log('provider unavailable or missing token evidence', cfg.id)
     }
   }
   return null
@@ -354,7 +485,7 @@ export async function generate(
   prior: number[],
   max: number,
   signal: AbortSignal,
-): Promise<Output> {
+): Promise<LocalOutput> {
   assert(
     max > 0 &&
       max <= 25 &&

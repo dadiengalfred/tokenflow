@@ -132,6 +132,8 @@ function sessionSignature(d: any) {
     d.generated ?? '',
     d.n ?? '',
     d.units ?? '',
+    d.offer?.ticket ?? '',
+    d.displayedAck ?? '',
     d.unacknowledged ?? '',
     d.signed ?? '',
     d.ack ?? '',
@@ -151,10 +153,10 @@ function statusBadgeTone(status: string, hasReceipt: boolean) {
   return ''
 }
 
-type ProviderChoice = 'auto' | 'openai' | 'nvidia' | 'qwen'
+type ProviderChoice = 'auto' | 'nvidia' | 'qwen'
 
 type ModelOption = {
-  id: 'openai' | 'nvidia' | 'qwen'
+  id: 'nvidia' | 'qwen'
   label: string
   subtitle: string
   available: boolean
@@ -162,21 +164,15 @@ type ModelOption = {
 
 const DEFAULT_MODELS: ModelOption[] = [
   {
-    id: 'openai',
-    label: 'OpenAI · gpt-4.1-mini',
-    subtitle: 'Primary · Cloud fast stream',
-    available: true,
-  },
-  {
     id: 'nvidia',
     label: 'NVIDIA · nemotron-3-ultra-550b-a55b',
-    subtitle: 'Fallback 1 · Cloud Ultra 550B',
+    subtitle: 'Primary · Cloud Ultra 550B',
     available: true,
   },
   {
     id: 'qwen',
     label: 'Qwen2.5-0.5B-Instruct-GGUF/Q4_K_M',
-    subtitle: 'Fallback 2 · Local CPU pinned GGUF',
+    subtitle: 'Fallback · Local CPU pinned GGUF',
     available: true,
   },
 ]
@@ -195,6 +191,8 @@ export default function DashboardPage() {
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const modelMenuRef = useRef<HTMLDivElement>(null)
 
+  const stopping = useRef('')
+  const [seen, setSeen] = useState<{id:string;ticket:string;units:number}|null>(null)
   const posting = useRef(false)
   const sequence = useRef(0)
   const initialized = useRef(false)
@@ -254,6 +252,45 @@ export default function DashboardPage() {
     }
   }, [router.query.run])
 
+  // The acknowledged count is a client delivery decision. Signed and
+  // Accepted remain independently reported by the signer and merchant.
+  const pending = s.offer
+  const activeOffer = envMode==='local' && s.running && !s.cancel && !s.settling &&
+    pending && s.n===pending.units && s.n>s.units && !s.displayedAck
+  const rendered = pending && seen?.ticket===pending.ticket && seen?.id===s.id
+  const acknowledged = s.displayedAck ?? (rendered ? seen?.units : s.units)
+  useEffect(()=>{
+    if(!activeOffer || rendered || stopping.current===s.id)return
+    // Give the new response a paint and a chance to be cancelled before ACK.
+    const timer=setInterval(()=>{
+      if(!document.hidden && stopping.current!==s.id)
+        setSeen({id:s.id,ticket:pending.ticket,units:pending.units})
+    },450)
+    return ()=>clearInterval(timer)
+  },[activeOffer,rendered,pending?.ticket,s.id])
+
+  useEffect(()=>{
+    if(!activeOffer || !rendered || !seen)return
+    // Only release a signature after React has committed the ACK counter.
+    let disposed=false,frame=0,timer:ReturnType<typeof setTimeout>
+    const send=async()=>{
+      if(disposed || stopping.current===seen.id)return
+      if(!document.hidden){
+        try{
+          const response=await fetch('/api/session',{
+            method:'POST',headers:{'content-type':'application/json','x-tokenflow':'local'},
+            body:JSON.stringify({action:'ack',sessionId:seen.id,ticket:seen.ticket,units:seen.units}),
+            signal:AbortSignal.timeout(2500)
+          })
+          if(response.ok || response.status===409)return
+        }catch{}
+      }
+      if(!disposed)timer=setTimeout(send,300)
+    }
+    frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(send)})
+    return ()=>{disposed=true;cancelAnimationFrame(frame);clearTimeout(timer)}
+  },[activeOffer,rendered,seen])
+
   // Local mode API polling
   const fetchInfo = useCallback(async () => {
     try {
@@ -286,6 +323,7 @@ export default function DashboardPage() {
         budget?: string
         sessionId?: string
         preferredProvider?: ProviderChoice
+        delivery?: {ticket:string;units:number}
       },
     ) => {
       if (posting.current) return
@@ -308,6 +346,7 @@ export default function DashboardPage() {
                 mode: 'qwen',
                 budget: opts?.budget ?? '',
                 sessionId: opts?.sessionId,
+                delivery: opts?.delivery,
                 preferredProvider: opts?.preferredProvider,
               })
             : undefined,
@@ -616,11 +655,11 @@ export default function DashboardPage() {
   const selectorLabel = isHosted
     ? recorded.runs[selectedRunKey].model
     : selectedProvider === 'auto'
-      ? `Auto · ${info?.model || 'OpenAI · gpt-4.1-mini'}`
-      : selectedModelMeta?.label || info?.model || 'OpenAI · gpt-4.1-mini'
+      ? `Auto · ${info?.model || 'NVIDIA · nemotron-3-ultra-550b-a55b'}`
+      : selectedModelMeta?.label || info?.model || 'NVIDIA · nemotron-3-ultra-550b-a55b'
   const modelDisplay = isHosted
     ? recorded.runs[selectedRunKey].model
-    : s.model || selectedModelMeta?.label || info?.model || 'OpenAI · gpt-4.1-mini'
+    : s.model || selectedModelMeta?.label || info?.model || 'NVIDIA · nemotron-3-ultra-550b-a55b'
 
   const handleAction = () => {
     if (isHosted) {
@@ -629,7 +668,8 @@ export default function DashboardPage() {
       return
     }
     const action = s.running ? 'stop' : locked ? 'resume' : 'start'
-    callLocal(action, { prompt, budget, preferredProvider: selectedProvider })
+    if(action==='stop')stopping.current=s.id
+    callLocal(action, { prompt, budget, preferredProvider: selectedProvider,sessionId:s.id,delivery:action==='stop'&&rendered&&seen?{ticket:seen.ticket,units:seen.units}:undefined })
   }
 
   const handleNewChat = useCallback(() => {
@@ -892,7 +932,7 @@ export default function DashboardPage() {
                           <span>Auto (Recommended)</span>
                         </div>
                         <div className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
-                          OpenAI → Nemotron 3 → Qwen2.5
+                          NVIDIA → Qwen2.5
                         </div>
                       </div>
                       {selectedProvider === 'auto' ? (
@@ -1189,8 +1229,8 @@ export default function DashboardPage() {
             <TelemetryGrid
               generated={s.generated}
               received={s.n}
-              acknowledged={s.units}
-              unacknowledged={s.unacknowledged}
+              acknowledged={acknowledged}
+              unacknowledged={envMode==='local' && acknowledged!=null ? s.n-acknowledged : s.unacknowledged}
               signed={s.signed}
               accepted={s.ack}
               unit={unit}

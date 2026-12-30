@@ -17,7 +17,7 @@ import assert from 'node:assert/strict'
 const encode = (v: unknown) =>
   JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? String(x) : x), 2)
 const live = process.argv.includes('--rpc')
-import { reconstruct } from './model.ts'
+import { reconstruct, reconstructCloud } from './model.ts'
 const manifest = []
 for (const file of readdirSync('evidence').filter((n) =>
   /^[a-f0-9-]{36}\.json$/.test(n),
@@ -58,8 +58,10 @@ for (const file of readdirSync('evidence').filter((n) =>
     const b: Batch = row.batch
     assert.equal(b.index, index + 1)
     assert.equal(b.previous, String(total))
-    if (b.output && process.argv.includes('--tokens'))
-      await reconstruct(b.output.ids, b.text)
+    if (b.output && process.argv.includes('--tokens')) {
+      if (b.output.cloud) reconstructCloud(b.output,total)
+      else await reconstruct(b.output.ids, b.text)
+    }
     if (!row.binding) {
       assert(row === rows.at(-1))
       break

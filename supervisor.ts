@@ -40,12 +40,14 @@ function save(immediate = true) {
   renameSync(file + '.tmp', file)
 }
 import { money } from './web/lib/protocol.ts'
+delete s.offer
 s.running = true
 save()
 const worker = spawn(process.execPath, ['live.ts', s.mode, id], {
   env: {
     ...process.env,
     TF_LOCAL: '1',
+    TF_BROWSER_ACK: '1',
     TF_LIMIT: String(s.limit),
     TF_PROMPT: s.prompt,
     TF_PROVIDER: String(s.provider || 'auto'),
@@ -83,8 +85,10 @@ createInterface({ input: worker.stdout! }).on('line', (line) => {
     s.status = 'Receiving'
   }
   if (line === 'AWAITING') s.status = 'Awaiting ACK'
+  if (line.startsWith('OFFER ')) s.offer=JSON.parse(line.slice(6))
   if (line.startsWith('SIGNED ')) s.signed = money(line.slice(7))
   if (line.startsWith('ACK ')) {
+    delete s.offer
     s.ack = money(line.slice(4))
     s.units = Number(line.slice(4)) / 10000
     s.status = 'Generating'
@@ -94,6 +98,7 @@ createInterface({ input: worker.stdout! }).on('line', (line) => {
     line.startsWith('highest accepted') ||
     /^(close|refund|settle|close_start) /.test(line)
   ) {
+    delete s.offer
     s.settling = true
     s.status = 'Settling'
   }
@@ -102,6 +107,7 @@ createInterface({ input: worker.stdout! }).on('line', (line) => {
 })
 worker.on('close', (code) => {
   clearInterval(timer)
+  delete s.offer
   s.running = false
   if (code === 0 && existsSync(dir + '/receipt.json')) {
     const r = JSON.parse(readFileSync(dir + '/receipt.json', 'utf8'))

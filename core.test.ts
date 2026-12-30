@@ -175,7 +175,7 @@ test('variable EOF and forged ID replay', () => {
     c = client(dir + '/modelclient', terms, k)
   const b = m.offer(1, { text: 'hi', ids: [1, 2], eof: true })
   expect(() => c.sign({ ...b, units: 3 })).toThrow()
-  const bad = c.sign({ ...b, output: { ...b.output!, ids: [3, 4] } })
+  const bad = c.sign({ ...b, output: { text:'hi',eof:true, ids: [3, 4] } })
   expect(() => m.ack(bad)).toThrow()
   const other = client(dir + '/honest', terms, k)
   m.ack(other.sign(b))

@@ -1,6 +1,7 @@
+import {awaitDisplay} from './web/lib/delivery.ts'
 import {firstBatch,maxBatch} from './web/lib/protocol.ts'
 import {verifier} from './boundary.ts'
-import { generate, reconstruct, reconstructCloud, type CloudStreamSession } from './model.ts'
+import { generate, reconstruct, reconstructCloud, outputUnits, type CloudStreamSession } from './model.ts'
 import { existsSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -113,6 +114,14 @@ export async function deliver(
   }
   try {
     const cancelled = () => existsSync(dir + '/cancel')
+    const cloud = t.inference?.tokenizer.startsWith('cloud:')
+    if (cloud && (!cloudStream || cloudStream.provider.descriptor !== t.inference?.tokenizer)) {
+      // A remote SSE cursor cannot be resumed. Reconcile only existing signatures.
+      const signed = c.pending(m.status())
+      if (signed && m.status().state === 'ACTIVE' && await guard()) await submit(signed)
+      m.stop('PROVIDER_ERROR')
+      return m.latest()
+    }
     const pending = c.pending(m.status())
     if (pending && m.status().state === 'ACTIVE') {
       if (await guard()) await submit(pending)
@@ -128,29 +137,32 @@ export async function deliver(
         m.stop('CANCELLED')
         break
       }
+      let expectedCloud: string | undefined
       if (t.inference) {
         const history = m.history()
         if (history.length < i) {
-          const prior = history.flatMap((b) => b.output!.ids)
+          const prior = history.flatMap((b) => b.output!.ids ?? [])
+          const generated = history.reduce((sum,b)=>sum+b.units,0)
           const ctl = new AbortController()
           const timer = setInterval(() => {
             if (cancelled()) ctl.abort()
           }, 50)
           try {
             const batchMax = Math.min(
-              process.env.TF_LOCAL === '1' && !prior.length && t.count === 41
+              process.env.TF_LOCAL === '1' && !generated && t.count === 41
                 ? firstBatch
                 : maxBatch,
-              t.limit - prior.length,
+              t.limit - generated,
             )
             const out = cloudStream
               ? await cloudStream.nextBatch(batchMax, ctl.signal)
               : await generate(prompt!, prior, batchMax, ctl.signal)
-            if (!out.ids.length) {
+            if (!outputUnits(out)) {
               m.stop('EOF')
               break
             }
-            m.offer(i, out);console.log('GENERATED '+(prior.length+out.ids.length))
+            if (out.cloud) expectedCloud = JSON.stringify(out)
+            m.offer(i, out);console.log('GENERATED '+(generated+outputUnits(out)))
           } catch (e) {
             console.log(
               'generation stopped',
@@ -182,9 +194,13 @@ export async function deliver(
         break
       }
       const b = (await r.json()) as Batch
+      if(cloud && (!expectedCloud || JSON.stringify(b.output)!==expectedCloud || b.text!==b.output?.text)){
+        m.stop('PROVIDER_ERROR')
+        break
+      }
       if (process.env.TF_LOCAL === '1' && b.output) {
-        const { pieces, ids } = b.output
-        assert(pieces?.join('') === b.text && pieces.length === ids.length)
+        const { pieces } = b.output
+        assert(pieces?.join('') === b.text && pieces.length === outputUnits(b.output))
         for (const [j, text] of pieces.entries()) {
           if (cancelled()) break
           console.log(
@@ -214,8 +230,8 @@ export async function deliver(
         break
       }
       if (b.output) {
-        if (t.inference?.tokenizer.startsWith('cloud:')) {
-          reconstructCloud(b.output.ids, b.output.pieces ?? [], b.text)
+        if (b.output.cloud) {
+          reconstructCloud(b.output,BigInt(b.previous))
         } else {
           await reconstruct(b.output.ids, b.text)
         }
@@ -223,6 +239,12 @@ export async function deliver(
       if (cancelled()) {
         m.stop('CANCELLED')
         break
+      }
+      if (process.env.TF_BROWSER_ACK === '1') {
+        const allowed=await awaitDisplay(dir, Number(BigInt(b.amount)/10000n),
+          offer=>console.log('OFFER '+JSON.stringify(offer)))
+        if(!allowed){m.stop(cancelled()?'CANCELLED':'DISCONNECTED');break}
+        if(!(await guard())){m.stop('CLOSING');break}
       }
       const a = c.sign(b)
       console.log('SIGNED ' + b.amount)
