@@ -8,26 +8,38 @@ import { ReceiptCard } from '../components/ReceiptCard'
 import { SessionSidebar, type HistoryItem } from '../components/SessionSidebar'
 import recorded from '../lib/recorded-data.json'
 
-const PRESETS = [
-  {
-    label: 'Lighthouse poem',
-    text: 'Write a lyrical ten-line poem about a lighthouse that dreams of sailing past the moon.',
-  },
-  {
-    label: 'Payment channel',
-    text: 'Explain in four crisp sentences how cumulative off-chain payment vouchers settle on Stellar Soroban.',
-  },
-  {
-    label: 'Streaming haiku',
-    text: 'Write three short haikus about deterministic software that stops safely mid-stream.',
-  },
-] as const
-
 const ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null
 const EXPLORER = 'https://stellar.expert/explorer/testnet/'
 
 type RecordedRun = (typeof recorded.runs)[keyof typeof recorded.runs]
 const RECORDED_ORDER: Array<keyof typeof recorded.runs> = ['story', 'cut', 'watch']
+
+const STARTER_CARDS = [
+  {
+    key: 'story' as const,
+    title: 'Lighthouse Story',
+    desc: 'Stream Qwen2.5 poetry and settle 50 acknowledged tokens on interruption.',
+    prompt:
+      'Write a lyrical ten-line poem about a lighthouse that dreams of sailing past the moon.',
+    meta: '0.050 XLM · 50/68 tok',
+  },
+  {
+    key: 'cut' as const,
+    title: 'Early Interruption',
+    desc: 'Cancel after the first batch ACK and automatically refund 0.975 XLM.',
+    prompt:
+      'Explain in four crisp sentences how cumulative off-chain payment vouchers settle on Stellar Soroban.',
+    meta: '0.025 XLM · 25/50 tok',
+  },
+  {
+    key: 'watch' as const,
+    title: 'Offline Watcher',
+    desc: 'Verify deadline-protected voucher settlement while the gateway is offline.',
+    prompt:
+      'Write three short haikus about deterministic software that stops safely mid-stream.',
+    meta: '0.075 XLM · 75/75 tok',
+  },
+] as const
 
 function xlmFromStroops(stroops: string | number) {
   const v = BigInt(stroops)
@@ -189,14 +201,18 @@ export default function DashboardPage() {
       if (!active) return
       setInfo(HOSTED_INFO)
       setEnvMode('hosted')
-      const qRun = typeof router.query.run === 'string' ? router.query.run : 'story'
-      const key: keyof typeof recorded.runs =
-        qRun === 'cut' || qRun === 'watch' ? qRun : 'story'
-      setSelectedRunKey(key)
-      const initial = buildRecordedSession(recorded.runs[key])
-      setSession({ ...initial, history: HOSTED_HISTORY })
-      setPrompt(initial.prompt)
-      setBudget('1.000')
+      const qRun = typeof router.query.run === 'string' ? router.query.run : ''
+      if (qRun === 'story' || qRun === 'cut' || qRun === 'watch') {
+        setSelectedRunKey(qRun)
+        const initial = buildRecordedSession(recorded.runs[qRun])
+        setSession({ ...initial, history: HOSTED_HISTORY })
+        setPrompt(initial.prompt)
+        setBudget('1.000')
+      } else {
+        setSession({ status: 'Ready', history: HOSTED_HISTORY })
+        setPrompt('')
+        setBudget('1.000')
+      }
     })()
     return () => {
       active = false
@@ -330,14 +346,14 @@ export default function DashboardPage() {
     if (s.id === lastHydratedId.current) return
     lastHydratedId.current = s.id
     if (s.id) {
-      setPrompt(s.prompt ?? '')
+      setPrompt('')
       setBudget(s.budget ?? defaultDepositRef.current)
       initialized.current = true
     } else {
       setPrompt('')
       setBudget(defaultDepositRef.current)
     }
-  }, [envMode, s.id, s.prompt, s.budget])
+  }, [envMode, s.id, s.budget])
 
   useEffect(() => () => clearReplayTimers(), [clearReplayTimers])
 
@@ -348,7 +364,7 @@ export default function DashboardPage() {
       replayCancelRef.current = false
       const run = recorded.runs[runKey]
       setSelectedRunKey(runKey)
-      setPrompt(run.prompt)
+      setPrompt('')
       setBudget('1.000')
       setError('')
 
@@ -381,7 +397,7 @@ export default function DashboardPage() {
         history: HOSTED_HISTORY,
       })
 
-      push(450, () =>
+      push(420, () =>
         setSession((prev: any) => ({
           ...prev,
           status: 'Opening channel',
@@ -390,7 +406,7 @@ export default function DashboardPage() {
         })),
       )
 
-      push(450, () =>
+      push(420, () =>
         setSession((prev: any) => ({ ...prev, status: 'Generating' })),
       )
 
@@ -412,7 +428,7 @@ export default function DashboardPage() {
         genSoFar += batch.units
         const targetGen = genSoFar
 
-        push(260, () =>
+        push(240, () =>
           setSession((prev: any) =>
             replayCancelRef.current
               ? prev
@@ -428,7 +444,7 @@ export default function DashboardPage() {
             batchStartGen + Math.ceil(((idx + 1) / pieces.length) * batch.units),
           )
           const snapUnack = Math.max(0, snapN - ackSoFar)
-          push(45, () =>
+          push(42, () =>
             setSession((prev: any) =>
               replayCancelRef.current
                 ? prev
@@ -447,12 +463,12 @@ export default function DashboardPage() {
           ackSoFar += batch.units
           const snapAck = ackSoFar
           const amtXlm = xlmFromStroops(batch.amount)
-          push(220, () =>
+          push(200, () =>
             setSession((prev: any) =>
               replayCancelRef.current ? prev : { ...prev, status: 'Awaiting ACK' },
             ),
           )
-          push(260, () =>
+          push(240, () =>
             setSession((prev: any) =>
               replayCancelRef.current
                 ? prev
@@ -467,7 +483,7 @@ export default function DashboardPage() {
             ),
           )
         } else {
-          push(280, () =>
+          push(260, () =>
             setSession((prev: any) =>
               replayCancelRef.current
                 ? prev
@@ -477,7 +493,7 @@ export default function DashboardPage() {
         }
       }
 
-      push(450, () =>
+      push(420, () =>
         setSession((prev: any) =>
           replayCancelRef.current
             ? prev
@@ -485,7 +501,7 @@ export default function DashboardPage() {
         ),
       )
 
-      push(650, () => {
+      push(600, () => {
         if (replayCancelRef.current) return
         setSession({ ...buildRecordedSession(run), history: HOSTED_HISTORY })
       })
@@ -529,6 +545,8 @@ export default function DashboardPage() {
       ? s.history
       : []
 
+  const hasConversation = Boolean(s.id)
+
   const handleAction = () => {
     if (isHosted) {
       if (s.running) stopHostedReplay()
@@ -544,12 +562,12 @@ export default function DashboardPage() {
       clearReplayTimers()
       replayCancelRef.current = true
       setSession({ status: 'Ready', history: HOSTED_HISTORY })
-      setPrompt(recorded.runs[selectedRunKey].prompt)
+      setPrompt('')
       setBudget('1.000')
       return
     }
     callLocal('new')
-  }, [isHosted, clearReplayTimers, selectedRunKey, callLocal])
+  }, [isHosted, clearReplayTimers, callLocal])
 
   const handleSelectSession = useCallback(
     (sessionId: string) => {
@@ -561,7 +579,7 @@ export default function DashboardPage() {
         setSelectedRunKey(matchKey)
         const next = buildRecordedSession(recorded.runs[matchKey])
         setSession({ ...next, history: HOSTED_HISTORY })
-        setPrompt(next.prompt)
+        setPrompt('')
         setBudget('1.000')
         return
       }
@@ -570,414 +588,396 @@ export default function DashboardPage() {
     [isHosted, clearReplayTimers, callLocal],
   )
 
-  return (
-    <div className="min-h-[100dvh] flex flex-col">
-      {/* Topbar */}
-      <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#08090a]/85 backdrop-blur-md">
-        <div className="max-w-[1360px] mx-auto px-5 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Link href="/" className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex-none">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M2.5 4.25h11M2.5 8h7.5M2.5 11.75h4.5"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="12.5" cy="10.75" r="2.25" fill="currentColor" />
-                </svg>
-              </div>
-              <strong className="text-[15px] font-semibold tracking-tight text-zinc-100">
-                TokenFlow
-              </strong>
-            </Link>
-            <span className="hidden sm:inline text-zinc-600 font-mono text-xs">/</span>
-            <span className="hidden sm:inline text-xs font-mono text-zinc-400 truncate">
-              {isHosted ? 'Hosted Verified Replay' : 'Supervised Local Session'}
-            </span>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.09] hover:bg-white/[0.08] hover:text-zinc-100 transition-colors"
-            >
-              ← Overview &amp; Proofs
-            </Link>
-            <span className="badge uppercase">
-              <span
-                className={
-                  'w-1.5 h-1.5 rounded-full ' +
-                  (info?.ready ? 'bg-emerald-400' : 'bg-amber-400')
-                }
-              />
-              {info?.network || 'Connecting'}
-            </span>
-          </div>
-        </div>
-      </header>
+  const handleStarterCard = (card: (typeof STARTER_CARDS)[number]) => {
+    if (locked || busy) return
+    if (isHosted) {
+      startHostedReplay(card.key)
+    } else {
+      setPrompt(card.prompt)
+    }
+  }
 
-      <main className="max-w-[1360px] w-full mx-auto px-5 sm:px-6 pt-7 pb-14 flex-1">
-        {/* Hosted Replay Transparency Banner */}
-        {isHosted ? (
-          <div className="mb-5 px-4 py-3 rounded-xl bg-emerald-500/[0.08] border border-emerald-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <div className="text-zinc-200 leading-relaxed">
-              <strong className="font-mono uppercase tracking-wider text-emerald-300 mr-2">
-                Hosted Replay Mode
-              </strong>
-              Replaying real, cryptographically verified Stellar Testnet sessions with actual
-              on-chain hashes — zero simulated balances and no public server signing keys. Run
-              locally on <code className="font-mono text-emerald-300">127.0.0.1:3064</code> for
-              live custom Qwen2.5 prompts.
-            </div>
-            <Link
-              href="/#verify"
-              className="font-mono text-emerald-400 hover:text-emerald-300 whitespace-nowrap"
-            >
-              Run locally →
-            </Link>
-          </div>
-        ) : null}
+  const actionDisabled = isHosted
+    ? false
+    : busy ||
+      !s.status ||
+      (!locked && !valid) ||
+      Boolean(s.running && (s.cancel || s.settling))
 
-        {/* Hero Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
-          <div>
-            <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-widest text-emerald-400 mb-2">
-              <span>Batch-Acknowledged Inference</span>
-              {s.id ? (
-                <span className="text-zinc-500">· Run {s.id.slice(0, 8)}</span>
-              ) : (
-                <span className="text-zinc-500">· Fresh Session</span>
-              )}
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-zinc-100 leading-tight">
-              Pay for the output you accept.
-            </h1>
-          </div>
-          {info ? (
-            <p className="text-sm text-zinc-400 max-w-md md:text-right leading-relaxed">
-              First check at <span className="font-mono text-zinc-200">{info.firstBatch}</span> tokens,
-              then batches up to <span className="font-mono text-zinc-200">{info.maxBatch}</span>.
-              Only acknowledged output settles on chain.
-            </p>
+  const actionLabel = isHosted
+    ? s.running
+      ? 'Stop'
+      : 'Replay'
+    : busy
+      ? 'Checking…'
+      : s.running
+        ? s.settling
+          ? 'Settling…'
+          : s.cancel
+            ? 'Stopping…'
+            : 'Cancel & settle'
+        : locked
+          ? 'Reconcile'
+          : 'Fund & send'
+
+  const composerBox = (
+    <div className="tf-composer p-3.5 sm:p-4 w-full">
+      <div className="flex items-start gap-2.5">
+        <span className="mt-1 text-emerald-400 text-sm select-none" aria-hidden="true">
+          ✦
+        </span>
+        <textarea
+          className="w-full bg-transparent text-[14.5px] leading-6 text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none min-h-[54px] max-h-[160px]"
+          rows={2}
+          disabled={locked || busy}
+          maxLength={info?.promptBytes}
+          value={prompt}
+          placeholder={
+            isHosted
+              ? 'Select a verified testnet session below or click Replay to stream real on-chain proofs…'
+              : 'Ask me anything… (billed in verified batches of up to 25 tokens)'
+          }
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !actionDisabled) {
+              e.preventDefault()
+              handleAction()
+            }
+          }}
+        />
+      </div>
+
+      {/* Bottom Controls inside Composer */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 mt-2 border-t border-white/[0.06]">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Spend cap pill (sole <input> on page for browser.mjs compatibility) */}
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.1] text-xs text-zinc-300">
+            <span className="text-zinc-400">Cap</span>
+            <input
+              className="w-[54px] bg-transparent text-zinc-100 font-mono text-xs tf-num focus:outline-none text-right"
+              inputMode="decimal"
+              disabled={locked || busy || isHosted}
+              value={budget}
+              onChange={(e) => setBudget(e.target.value)}
+              aria-label="Spend cap in test XLM"
+            />
+            <span className="font-mono text-[11px] text-zinc-400">XLM</span>
+          </label>
+
+          <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11.5px] font-mono text-zinc-400">
+            {info ? `Batches ${info.firstBatch}→${info.maxBatch} tok` : 'Batch ACK'}
+          </span>
+
+          {!isHosted ? (
+            <span
+              className={
+                'text-[11px] font-mono tf-num ' +
+                (promptSize > maxBytes ? 'text-red-400' : 'text-zinc-500')
+              }
+            >
+              {promptSize}/{maxBytes} B
+            </span>
           ) : null}
         </div>
 
-        {/* Settlement Pipeline */}
-        <PipelineRail
-          status={status}
-          running={Boolean(s.running)}
-          hasReceipt={Boolean(s.receipt)}
-        />
+        {/* Sole <button> on page for browser.mjs compatibility */}
+        <button
+          type="button"
+          className={`tf-send-btn${s.running ? ' stop' : ''}`}
+          disabled={actionDisabled}
+          onClick={handleAction}
+        >
+          <span>{actionLabel}</span>
+          {s.running ? (
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+              <rect x="2" y="2" width="8" height="8" rx="1.5" />
+            </svg>
+          ) : (
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M14 2L7.2 8.8M14 2l-4.2 12-2.6-5.2L2 6.2 14 2z"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          )}
+        </button>
+      </div>
+    </div>
+  )
 
-        {/* 3-Column Workbench: History Rail | Session Setup | Live Response Console */}
-        <section className="grid xl:grid-cols-[256px_352px_minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)] gap-5 items-start">
-          {/* Session History Sidebar */}
-          <div className="lg:col-span-2 xl:col-span-1">
-            <SessionSidebar
-              history={history}
-              activeId={s.id}
-              locked={locked}
-              busy={busy}
-              onNew={handleNewChat}
-              onSelect={handleSelectSession}
-            />
-          </div>
+  return (
+    <div className="tf-shell min-h-[100dvh] lg:h-[100dvh] flex flex-col lg:flex-row lg:overflow-hidden">
+      {/* Left Sidebar (Syntrix-style) */}
+      <SessionSidebar
+        history={history}
+        activeId={s.id}
+        locked={locked}
+        busy={busy}
+        isHosted={isHosted}
+        modelReady={info?.ready}
+        modelBuild={info?.build}
+        deposit={info?.deposit}
+        price={info?.price}
+        unit={unit}
+        onNew={handleNewChat}
+        onSelect={handleSelectSession}
+      />
 
-          {/* Session Setup Control Panel */}
-          <article className="tf-panel p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08]">
-              <h2 className="text-sm font-mono uppercase tracking-wider text-zinc-200 font-semibold">
-                {isHosted ? 'Verified run setup' : 'Session setup'}
-              </h2>
-              {s.id ? (
-                <small className="font-mono text-[11px] text-zinc-400">
-                  Run {s.id.slice(0, 8)} · {s.budget} {unit} cap
-                </small>
-              ) : null}
-            </div>
-
-            {/* Model Provider Status Card */}
-            <div className="tf-inset p-3.5 my-4">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <small className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
-                  {isHosted ? 'Recorded inference model' : 'Local model'}
-                </small>
-                <small
-                  role="status"
+      {/* Right Main Atmospheric Canvas */}
+      <div className="flex-1 min-w-0 p-2 sm:p-3 lg:h-full flex">
+        <div className="tf-canvas rounded-[22px] w-full flex flex-col min-h-[calc(100dvh-16px)] lg:min-h-0 lg:h-full overflow-hidden">
+          {/* Canvas Top Bar */}
+          <header className="flex items-center justify-between gap-3 px-5 sm:px-6 h-14 border-b border-white/[0.06] flex-none">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.1] text-xs font-medium text-zinc-200 truncate">
+                <span
                   className={
-                    'inline-flex items-center gap-1.5 text-[11px] font-mono ' +
-                    (info?.ready
-                      ? 'text-emerald-400'
-                      : info === undefined
-                        ? 'text-zinc-400'
-                        : 'text-amber-400')
+                    'w-1.5 h-1.5 rounded-full flex-none ' +
+                    (info?.ready ? 'bg-emerald-400' : 'bg-amber-400')
                   }
-                >
-                  <span
-                    className={
-                      'w-1.5 h-1.5 rounded-full ' +
-                      (info?.ready
-                        ? 'bg-emerald-400'
-                        : info === undefined
-                          ? 'bg-zinc-500'
-                          : 'bg-amber-400')
-                    }
-                  />
-                  {isHosted
-                    ? 'Verified Archive'
-                    : info?.ready
-                      ? 'Online · ' + info.build
-                      : info === undefined
-                        ? 'Connecting…'
-                        : 'Model unavailable'}
-                </small>
-              </div>
-              <div className="text-sm font-mono font-medium text-zinc-100 break-words">
-                {isHosted ? recorded.runs[selectedRunKey].model : info?.model || '—'}
-              </div>
-            </div>
-
-            <fieldset disabled={locked || busy || isHosted} className="space-y-4">
-              <label className="block">
-                <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
-                  <span>Prompt</span>
-                  <span
-                    className={
-                      'font-mono text-[11px] tf-num ' +
-                      (promptSize > maxBytes ? 'text-red-400' : 'text-zinc-500')
-                    }
-                  >
-                    {promptSize}/{maxBytes} B
-                  </span>
-                </div>
-                <textarea
-                  className="tf-field resize-y min-h-[104px]"
-                  rows={4}
-                  maxLength={info?.promptBytes}
-                  value={prompt}
-                  placeholder="Enter your prompt or pick a preset below"
-                  onChange={(e) => setPrompt(e.target.value)}
                 />
-              </label>
-
-              {isHosted ? (
-                <div className="flex flex-wrap gap-1.5" aria-label="Verified testnet runs">
-                  {RECORDED_ORDER.map((key) => {
-                    const active = selectedRunKey === key
-                    return (
-                      <span
-                        key={key}
-                        role="button"
-                        tabIndex={locked ? -1 : 0}
-                        className={
-                          'chip ' +
-                          (active ? '!border-emerald-500/45 !bg-emerald-500/15 !text-emerald-300 ' : '') +
-                          (locked ? 'chip-disabled' : '')
-                        }
-                        onClick={() => {
-                          if (!locked) handleSelectSession(recorded.runs[key].id)
-                        }}
-                        onKeyDown={(e) => {
-                          if ((e.key === 'Enter' || e.key === ' ') && !locked) {
-                            e.preventDefault()
-                            handleSelectSession(recorded.runs[key].id)
-                          }
-                        }}
-                      >
-                        {key === 'story'
-                          ? 'Story (0.050 XLM)'
-                          : key === 'cut'
-                            ? 'Early cut (0.025 XLM)'
-                            : 'Offline watcher (0.075 XLM)'}
-                      </span>
-                    )
-                  })}
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-1.5" aria-label="Prompt presets">
-                  {PRESETS.map((preset) => (
-                    <span
-                      key={preset.label}
-                      role="button"
-                      tabIndex={locked || busy ? -1 : 0}
-                      className={'chip' + (locked || busy ? ' chip-disabled' : '')}
-                      onClick={() => {
-                        if (!locked && !busy) setPrompt(preset.text)
-                      }}
-                      onKeyDown={(e) => {
-                        if ((e.key === 'Enter' || e.key === ' ') && !locked && !busy) {
-                          e.preventDefault()
-                          setPrompt(preset.text)
-                        }
-                      }}
-                    >
-                      {preset.label}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              <label className="block">
-                <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
-                  <span>Spend cap · {unit}</span>
-                  <span className="font-mono text-[11px] text-zinc-500">
-                    0.001 – {info?.deposit || '1.000'}
-                  </span>
-                </div>
-                <input
-                  className="tf-field font-mono tf-num"
-                  inputMode="decimal"
-                  value={budget}
-                  onChange={(e) => setBudget(e.target.value)}
-                />
-              </label>
-            </fieldset>
-
-            {info ? (
-              <p className="text-xs my-4 text-zinc-400 leading-relaxed border-l-2 border-white/10 pl-3">
-                Deposit <span className="font-mono text-zinc-200">{info.deposit} {unit}</span>.
-                Automatically sign verified batches at{' '}
-                <span className="font-mono text-zinc-200">{info.price} {unit}</span> per output token.
-                Network fees are separate and can exceed the deposit.
-              </p>
-            ) : null}
-
-            <button
-              type="button"
-              className={`tf-btn${s.running ? ' stop' : ''}`}
-              disabled={
-                isHosted
-                  ? false
-                  : busy ||
-                    !s.status ||
-                    (!locked && !valid) ||
-                    Boolean(s.running && (s.cancel || s.settling))
-              }
-              onClick={handleAction}
-            >
-              {isHosted
-                ? s.running
-                  ? 'Stop replay & show receipt'
-                  : 'Replay verified run live'
-                : busy
-                  ? 'Checking…'
-                  : s.running
-                    ? s.settling
-                      ? 'Checking settlement…'
-                      : s.cancel
-                        ? 'Stopping…'
-                        : 'Cancel output & settle'
-                    : locked
-                      ? 'Reconcile original run'
-                      : 'Fund & start'}
-            </button>
-
-            {error ? (
-              <p
-                role="alert"
-                className="mt-4 px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 leading-relaxed"
-              >
-                {error}
-              </p>
-            ) : null}
-          </article>
-
-          {/* Right Live Stream & Settlement Console */}
-          <article className="tf-panel-elevated p-5 sm:p-6 flex flex-col min-w-0">
-            <div className="flex flex-wrap gap-2 justify-between items-center pb-3.5 border-b border-white/[0.08]">
-              <div className="flex items-center gap-2.5">
-                <h2 className="text-sm font-mono uppercase tracking-wider text-zinc-200 font-semibold">
-                  Model response
-                </h2>
-                {s.running ? (
-                  <span className="text-[11px] font-mono text-emerald-400">
-                    {isHosted ? 'replaying verified stream' : 'live stream'}
-                  </span>
-                ) : s.receipt ? (
-                  <span
-                    role="button"
-                    tabIndex={busy ? -1 : 0}
-                    className="chip"
-                    onClick={() => {
-                      if (!busy) handleNewChat()
-                    }}
-                    onKeyDown={(e) => {
-                      if ((e.key === 'Enter' || e.key === ' ') && !busy) {
-                        e.preventDefault()
-                        handleNewChat()
-                      }
-                    }}
-                  >
-                    {isHosted ? '+ Switch / replay run' : '+ Start new chat'}
-                  </span>
-                ) : null}
-              </div>
+                <span className="truncate font-mono text-[11.5px]">
+                  {isHosted ? recorded.runs[selectedRunKey].model : info?.model || 'Qwen2.5-0.5B'}
+                </span>
+              </span>
               <span role="status" className={`badge ${badgeTone}`}>
                 {status}
               </span>
             </div>
 
-            {/* Stream Output Terminal */}
-            <div className="my-4 rounded-xl bg-[#07080a] border border-white/[0.07] p-4 sm:p-5 min-h-[220px] flex-1 font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words text-zinc-100">
-              {s.text ? (
-                <>
-                  {s.text}
-                  {s.running && !s.settling ? <span className="tf-cursor" aria-hidden="true" /> : null}
-                </>
-              ) : (
-                <span className="text-zinc-500">
-                  {s.running
-                    ? status === 'Generating'
-                      ? 'Generating the first batch…'
-                      : status + '…'
-                    : isHosted
-                      ? 'Select a verified testnet session on the left and click "Replay verified run live".'
-                      : s.id
-                        ? 'No output received.'
-                        : 'Output will appear here as verified token batches arrive.'}
-                </span>
-              )}
+            <div className="flex items-center gap-4 text-[13px]">
+              <span className="hidden sm:inline-block font-medium text-white border-b border-emerald-400 pb-0.5">
+                Dashboard
+              </span>
+              <Link
+                href="/"
+                className="text-zinc-400 hover:text-zinc-100 transition-colors"
+              >
+                Overview
+              </Link>
+              <Link
+                href="/#verify"
+                className="hidden sm:inline-block text-zinc-400 hover:text-zinc-100 transition-colors"
+              >
+                Verify
+              </Link>
+              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 font-mono text-[10.5px] uppercase tracking-wider text-emerald-300">
+                {info?.network || 'Stellar Testnet'}
+              </span>
             </div>
+          </header>
 
-            {/* Telemetry Grid (preserves exact .tabular-nums indices for browser.mjs) */}
-            <TelemetryGrid
-              generated={s.generated}
-              received={s.n}
-              acknowledged={s.units}
-              unacknowledged={s.unacknowledged}
-              signed={s.signed}
-              accepted={s.ack}
-              unit={unit}
-            />
+          {/* Hosted Mode Transparency Strip */}
+          {isHosted ? (
+            <div className="px-5 sm:px-6 py-2 bg-emerald-500/[0.07] border-b border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-zinc-300 flex-none">
+              <span>
+                <strong className="font-mono uppercase tracking-wider text-emerald-300 mr-2">
+                  Hosted Replay Mode
+                </strong>
+                Replaying real verified Stellar Testnet proofs — zero fake hashes. Run locally on{' '}
+                <code className="font-mono text-emerald-300">127.0.0.1:3064</code> for live custom
+                prompts.
+              </span>
+              <Link href="/#verify" className="font-mono text-emerald-400 hover:text-emerald-300">
+                Local setup →
+              </Link>
+            </div>
+          ) : null}
 
-            {/* Real-time Escrow Authorization Bar */}
-            <EscrowMeter
-              deposit={info?.deposit}
-              budget={s.budget || budget}
-              signed={s.signed}
-              accepted={s.ack}
-              unit={unit}
-            />
+          {/* Main Content Area */}
+          {!hasConversation ? (
+            /* STATE A: Serene Centered Welcome Canvas (matches reference screenshot!) */
+            <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-8 flex flex-col items-center justify-center">
+              <div className="w-full max-w-[780px] flex flex-col items-center">
+                {/* Luminous Orb */}
+                <div className="tf-orb w-16 h-16 mb-5" aria-hidden="true" />
 
-            {/* Verified Settlement Receipt & Channel Link */}
-            <ReceiptCard
-              receipt={s.receipt}
-              sessionId={s.id}
-              status={status}
-              unit={unit}
-              channel={s.channel}
-              channelUrl={s.channelUrl}
-            />
-          </article>
-        </section>
-      </main>
+                <div className="font-mono text-[11.5px] uppercase tracking-[0.22em] text-zinc-400 mb-2">
+                  {isHosted ? 'VERIFIED TESTNET REPLAY' : 'STELLAR SOROBAN CHANNEL'}
+                </div>
+                <h1 className="text-2xl sm:text-[34px] font-medium tracking-[-0.03em] text-zinc-100 text-center mb-7">
+                  Pay for the output you accept
+                </h1>
+
+                {/* Centered Elevated Chat Composer */}
+                {composerBox}
+
+                {error ? (
+                  <p
+                    role="alert"
+                    className="w-full mt-3 px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300"
+                  >
+                    {error}
+                  </p>
+                ) : null}
+
+                {/* 3 Quick-Start Feature Cards (matches Image / Video / Dev Assistant row!) */}
+                <div className="grid sm:grid-cols-3 gap-3.5 w-full mt-5">
+                  {STARTER_CARDS.map((card, i) => (
+                    <div
+                      key={card.key}
+                      role="button"
+                      tabIndex={locked || busy ? -1 : 0}
+                      onClick={() => handleStarterCard(card)}
+                      onKeyDown={(e) => {
+                        if ((e.key === 'Enter' || e.key === ' ') && !locked && !busy) {
+                          e.preventDefault()
+                          handleStarterCard(card)
+                        }
+                      }}
+                      className="tf-starter-card p-4 cursor-pointer flex flex-col justify-between min-h-[128px] select-none"
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <span className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.08] grid place-items-center text-emerald-300 text-xs font-mono">
+                          0{i + 1}
+                        </span>
+                        <span className="text-zinc-500 text-sm">↗</span>
+                      </div>
+                      <div>
+                        <div className="text-[14px] font-semibold text-zinc-100 mb-1">
+                          {card.title}
+                        </div>
+                        <p className="text-xs text-zinc-400 leading-relaxed">{card.desc}</p>
+                        <div className="mt-2 font-mono text-[10.5px] text-emerald-400/90 tf-num">
+                          {card.meta}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* STATE B: Active / Historical Chat Conversation & Settlement Console */
+            <div className="flex-1 min-h-0 flex flex-col">
+              {/* Scrollable Conversation Thread */}
+              <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
+                <div className="max-w-[820px] mx-auto space-y-5">
+                  {/* Live Settlement Pipeline */}
+                  <PipelineRail
+                    status={status}
+                    running={Boolean(s.running)}
+                    hasReceipt={Boolean(s.receipt)}
+                  />
+
+                  {/* User Prompt Message Bubble */}
+                  <div className="flex justify-end">
+                    <div className="max-w-[85%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.08] border border-white/[0.12] text-sm text-zinc-100 leading-relaxed">
+                      <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10.5px] text-zinc-400">
+                        <span>PROMPT · RUN {s.id.slice(0, 8)}</span>
+                        <span>CAP {s.budget} {unit}</span>
+                      </div>
+                      <p className="whitespace-pre-wrap break-words">{s.prompt}</p>
+                    </div>
+                  </div>
+
+                  {/* Assistant Metered Response Card */}
+                  <div className="flex items-start gap-3">
+                    <div className="tf-orb w-8 h-8 flex-none mt-0.5" aria-hidden="true" />
+                    <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm bg-[#0b0e14]/90 border border-white/[0.09] p-4 sm:p-5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+                        <span className="font-mono text-xs text-zinc-300 font-medium">
+                          TokenFlow · {isHosted ? recorded.runs[selectedRunKey].model : info?.model}
+                        </span>
+                        {s.running ? (
+                          <span className="font-mono text-[11px] text-emerald-400">
+                            {isHosted ? 'replaying verified stream' : 'streaming metered batches'}
+                          </span>
+                        ) : s.receipt ? (
+                          <span
+                            role="button"
+                            tabIndex={busy ? -1 : 0}
+                            className="chip"
+                            onClick={() => {
+                              if (!busy) handleNewChat()
+                            }}
+                            onKeyDown={(e) => {
+                              if ((e.key === 'Enter' || e.key === ' ') && !busy) {
+                                e.preventDefault()
+                                handleNewChat()
+                              }
+                            }}
+                          >
+                            + New chat
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {/* Stream Output Text */}
+                      <div className="rounded-xl bg-[#07090d] border border-white/[0.06] p-4 min-h-[120px] font-mono text-[14px] leading-7 whitespace-pre-wrap break-words text-zinc-100 mb-4">
+                        {s.text ? (
+                          <>
+                            {s.text}
+                            {s.running && !s.settling ? (
+                              <span className="tf-cursor" aria-hidden="true" />
+                            ) : null}
+                          </>
+                        ) : (
+                          <span className="text-zinc-500">
+                            {s.running
+                              ? status === 'Generating'
+                                ? 'Generating the first batch…'
+                                : status + '…'
+                              : 'No output received.'}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* 6-Cell Telemetry Grid */}
+                      <TelemetryGrid
+                        generated={s.generated}
+                        received={s.n}
+                        acknowledged={s.units}
+                        unacknowledged={s.unacknowledged}
+                        signed={s.signed}
+                        accepted={s.ack}
+                        unit={unit}
+                      />
+
+                      {/* Real-time Escrow Authorization Meter */}
+                      <EscrowMeter
+                        deposit={info?.deposit}
+                        budget={s.budget || budget}
+                        signed={s.signed}
+                        accepted={s.ack}
+                        unit={unit}
+                      />
+
+                      {/* Verified Settlement Receipt & Channel Link */}
+                      <ReceiptCard
+                        receipt={s.receipt}
+                        sessionId={s.id}
+                        status={status}
+                        unit={unit}
+                        channel={s.channel}
+                        channelUrl={s.channelUrl}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Pinned Bottom Composer Bar */}
+              <div className="flex-none px-5 sm:px-8 pb-4 pt-2 border-t border-white/[0.06] bg-[#0e1218]/90 backdrop-blur-md">
+                <div className="max-w-[820px] mx-auto">
+                  {error ? (
+                    <p
+                      role="alert"
+                      className="mb-2.5 px-3.5 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300"
+                    >
+                      {error}
+                    </p>
+                  ) : null}
+                  {composerBox}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
