@@ -3,7 +3,7 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import assert from 'node:assert/strict'
 import {setTimeout as sleep} from 'node:timers/promises'
-const url='http://127.0.0.1:3064'
+const url='http://127.0.0.1:3064/dashboard'
 let server
 async function restart(missing=false){
  if(server){const done=once(server,'exit');server.kill('SIGTERM');await done}
