@@ -25,8 +25,17 @@ const agg = data.aggregate as Record<
 >
 const closeTx = story.transactions[story.transactions.length - 1]
 const paidPct = (story.payoutStroops / 10_000_000) * 100
-const refundPct = (story.refundStroops / 10_000_000) * 100
-const signedBatches = story.batches.filter((b) => b.paid).length
+
+const STACK_LOGOS = [
+  'Stellar',
+  'Soroban',
+  'Stellar MPP',
+  'Qwen2.5',
+  'Ed25519',
+  'SQLite WAL',
+  'Rust WASM',
+  'Next.js',
+] as const
 
 const storyMeta = [
   ['01 · Contract Upload', 'Reported upload ID only'],
@@ -40,593 +49,394 @@ const watchMeta = [
   ['03 · Buyer Claims 0.925 XLM Refund', 'Ledger 6,506,652 · after deadline 6,506,650'],
 ] as const
 
+function DiamondMark({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.9" />
+      <path
+        d="M12 4.5C13.6 8.8 15.2 10.4 19.5 12C15.2 13.6 13.6 15.2 12 19.5C10.4 15.2 8.8 13.6 4.5 12C8.8 10.4 10.4 8.8 12 4.5Z"
+        fill="currentColor"
+      />
+    </svg>
+  )
+}
+
 export default function LandingPage() {
   return (
     <>
       <Head>
-        <title>TokenFlow · Interruption-Safe Metered AI Inference on Stellar</title>
+        <title>TokenFlow · Pay for the Output, Not the Interruption</title>
         <meta
           name="description"
-          content="Batch-acknowledged AI inference billing settled over Soroban one-way payment channels on Stellar Testnet."
+          content="Interruption-safe, usage-based AI inference payments on Stellar Soroban. Settle verified acknowledged batches and refund unused escrow automatically."
         />
       </Head>
 
-      <div className="min-h-[100dvh] flex flex-col">
-        {/* Sticky Topbar */}
-        <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#08090a]/85 backdrop-blur-md">
-          <div className="max-w-[1160px] mx-auto px-5 sm:px-6 h-[58px] flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex-none">
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M2.5 4.25h11M2.5 8h7.5M2.5 11.75h4.5"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="12.5" cy="10.75" r="2.25" fill="currentColor" />
-                </svg>
-              </div>
-              <span className="text-[15px] font-semibold tracking-tight text-zinc-100">
+      <div className="min-h-[100dvh] bg-[#050608] text-zinc-100 selection:bg-white/20 selection:text-white overflow-x-hidden">
+        {/* Minimal Floating Header */}
+        <header className="fixed top-0 inset-x-0 z-30 border-b border-white/[0.06] bg-[#050608]/70 backdrop-blur-xl">
+          <div className="max-w-[1140px] mx-auto px-5 sm:px-6 h-14 flex items-center justify-between gap-4">
+            <Link href="/" className="flex items-center gap-2.5 group">
+              <span className="w-7 h-7 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white">
+                <DiamondMark className="w-4 h-4" />
+              </span>
+              <span className="text-[14.5px] font-semibold tracking-tight text-white">
                 TokenFlow
               </span>
-              <span className="hidden sm:inline text-zinc-600 font-mono text-xs">/</span>
-              <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-zinc-400 bg-[#12151a] border border-white/[0.08] px-2.5 py-1 rounded-full whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,.75)]" />
-                Stellar Testnet · Protocol {story.protocolVersion}
+              <span className="hidden sm:inline-block text-[10.5px] font-mono uppercase tracking-wider text-zinc-400 bg-white/[0.05] border border-white/[0.08] px-2 py-0.5 rounded-full">
+                Stellar Testnet
               </span>
-            </div>
+            </Link>
 
-            <nav className="flex items-center gap-1" aria-label="Primary">
-              <a
-                href="#problem"
-                className="hidden md:inline-block text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-[#12151a] px-2.5 py-1.5 rounded-lg transition-colors"
-              >
+            <nav className="hidden md:flex items-center gap-1 text-[13px] text-zinc-400" aria-label="Primary">
+              <a href="#intro" className="px-3 py-1.5 rounded-lg hover:text-white transition-colors">
                 Problem &amp; Solution
               </a>
-              <a
-                href="#ack"
-                className="hidden md:inline-block text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-[#12151a] px-2.5 py-1.5 rounded-lg transition-colors"
-              >
-                ACK Chain
+              <a href="#how" className="px-3 py-1.5 rounded-lg hover:text-white transition-colors">
+                How it Works
               </a>
-              <a
-                href="#onchain"
-                className="hidden md:inline-block text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-[#12151a] px-2.5 py-1.5 rounded-lg transition-colors"
-              >
-                On-Chain
+              <a href="#provide" className="px-3 py-1.5 rounded-lg hover:text-white transition-colors">
+                What we Prove
               </a>
-              <a
-                href="#watch"
-                className="hidden md:inline-block text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-[#12151a] px-2.5 py-1.5 rounded-lg transition-colors"
-              >
-                Watcher
+              <a href="#ack" className="px-3 py-1.5 rounded-lg hover:text-white transition-colors">
+                ACK Ledger
               </a>
-              <a
-                href="#policy"
-                className="hidden md:inline-block text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-[#12151a] px-2.5 py-1.5 rounded-lg transition-colors"
-              >
-                Policy
-              </a>
-              <a
-                href="#verify"
-                className="hidden md:inline-block text-[13px] font-medium text-zinc-400 hover:text-zinc-100 hover:bg-[#12151a] px-2.5 py-1.5 rounded-lg transition-colors"
-              >
+              <a href="#verify" className="px-3 py-1.5 rounded-lg hover:text-white transition-colors">
                 Verify
               </a>
-              <Link
-                href="/dashboard"
-                className="ml-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold text-emerald-300 bg-emerald-500/15 border border-emerald-500/35 hover:bg-emerald-500/25 hover:text-emerald-200 transition-colors whitespace-nowrap"
-              >
-                Live Dashboard →
-              </Link>
             </nav>
+
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white text-[#050608] hover:bg-zinc-200 text-xs font-semibold tracking-tight transition-colors whitespace-nowrap"
+            >
+              Explore TokenFlow
+            </Link>
           </div>
         </header>
 
-        <main className="max-w-[1160px] w-full mx-auto px-5 sm:px-6 pt-10 pb-20 flex-1">
-          {/* Asymmetric Executive Hero — Problem & Thesis + Live Testnet Proof */}
-          <section className="grid lg:grid-cols-[1.14fr_0.96fr] gap-7 items-stretch mb-14">
-            <div className="flex flex-col justify-center py-2">
-              <div className="inline-flex items-center gap-2 self-start font-mono text-[11px] uppercase tracking-widest text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-full mb-5">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,.75)]" />
-                Built on Stellar · Designed for the Agentic Economy
-              </div>
+        {/* HERO: Centered Sculptural 3D Waves + Vertical Light Beam */}
+        <section className="relative pt-28 sm:pt-32 pb-16 sm:pb-24 overflow-hidden">
+          {/* Full-bleed bespoke dark architectural waves backdrop */}
+          <div className="pointer-events-none absolute inset-0">
+            <img
+              src="/images/hero-waves.jpg"
+              alt=""
+              className="w-full h-full object-cover object-bottom opacity-95"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#050608]/85 via-[#050608]/25 to-[#050608]" />
+            <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#050608] to-transparent" />
+          </div>
 
-              <h1 className="text-[38px] sm:text-[52px] font-semibold leading-[1.04] tracking-[-0.04em] text-zinc-100 mb-4">
-                Pay for the output.
-                <span className="block text-zinc-400">
-                  Not the <em className="not-italic text-emerald-400">interruption.</em>
-                </span>
-              </h1>
-
-              <p className="text-[15px] leading-relaxed text-zinc-300 max-w-[56ch] mb-3.5 font-medium">
-                Pay for the intelligence you receive, not the output you never get.
-              </p>
-
-              <p className="text-[14.5px] leading-relaxed text-zinc-400 max-w-[56ch] mb-6">
-                AI streams can fail, connections can drop, and requests can be interrupted.
-                TokenFlow introduces interruption-safe, usage-based payments on Stellar, where AI
-                agents and inference providers settle payments in verified, acknowledged batches
-                rather than relying on maximum upfront authorization. When a stream stops, only
-                acknowledged output is eligible for payment, and unused funds are returned to the
-                buyer — creating a transparent and predictable experience for both sides.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-2.5 mb-5">
-                <Link
-                  href="/dashboard"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] text-[13.5px] font-semibold tracking-tight text-[#03150e] bg-emerald-400 hover:bg-emerald-300 shadow-[0_0_0_1px_rgba(52,211,153,.45),0_12px_30px_-8px_rgba(16,185,129,.45)] transition-colors"
-                >
-                  Explore TokenFlow →
-                </Link>
-                <a
-                  href="#ack"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] text-[13.5px] font-medium text-zinc-100 bg-[#12151a] border border-white/[0.15] hover:bg-[#171b22] transition-colors"
-                >
-                  View Testnet Proof ↓
-                </a>
-                <a
-                  href={`https://stellar.expert/explorer/testnet/tx/${closeTx.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-[10px] text-[13.5px] font-medium text-zinc-300 bg-[#12151a] border border-white/[0.12] hover:text-zinc-100 hover:bg-[#171b22] transition-colors"
-                >
-                  Verify close tx ↗
-                </a>
-              </div>
-
-              <p className="text-xs text-zinc-500 max-w-[56ch] leading-relaxed border-l-2 border-white/[0.15] pl-3">
-                Recorded {story.model} session ({story.id.slice(0, 8)}): {story.generated} tokens
-                generated, {story.acknowledged} acknowledged across {signedBatches} signed batches
-                × 25 tokens × 0.001 XLM. Provider bounds unpaid risk to at most one unacknowledged
-                offer.
-              </p>
+          <div className="relative z-10 max-w-[900px] mx-auto px-5 sm:px-6 text-center flex flex-col items-center">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.12] font-mono text-[10.5px] uppercase tracking-[0.16em] text-zinc-300 mb-6 backdrop-blur-md">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,.8)]" />
+              Built on Stellar · Designed for the Agentic Economy
             </div>
 
-            {/* Right Settlement Instrument Panel */}
-            <aside
-              className="tf-panel-elevated p-5 sm:p-6 flex flex-col justify-between gap-4"
-              aria-label="Settlement summary"
-            >
-              <div className="flex items-center justify-between gap-3 flex-wrap pb-3.5 border-b border-white/[0.08]">
-                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  Live Testnet Proof · {story.generated} Gen / {story.acknowledged} Paid
-                </span>
-                <span className="badge badge-ok">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                  Confirmed · Ledger {closeTx.ledger.toLocaleString()}
-                </span>
-              </div>
+            <h1 className="text-[42px] sm:text-[64px] font-semibold tracking-[-0.045em] leading-[1.03] text-white mb-5">
+              Pay for the output.
+              <span className="block bg-gradient-to-b from-white via-zinc-200 to-zinc-500 bg-clip-text text-transparent">
+                Not the interruption.
+              </span>
+            </h1>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="tf-inset p-3.5">
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 mb-1.5">
-                    Settled to Provider
-                  </div>
-                  <div className="text-2xl font-semibold tracking-tight text-emerald-400 tf-num">
-                    {story.payout} XLM
-                  </div>
-                  <div className="font-mono text-[11px] text-zinc-500 mt-1 tf-num">
-                    {story.payoutStroops.toLocaleString()} stroops · {paidPct.toFixed(1)}% of escrow
-                  </div>
-                </div>
-                <div className="tf-inset p-3.5">
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 mb-1.5">
-                    Refunded to Buyer
-                  </div>
-                  <div className="text-2xl font-semibold tracking-tight text-zinc-100 tf-num">
-                    {story.refund} XLM
-                  </div>
-                  <div className="font-mono text-[11px] text-zinc-500 mt-1 tf-num">
-                    {story.refundStroops.toLocaleString()} stroops · {refundPct.toFixed(1)}% returned
-                  </div>
-                </div>
-              </div>
+            <p className="text-[15.5px] sm:text-[17px] text-zinc-300/90 max-w-[54ch] leading-relaxed mb-7">
+              Pay for the intelligence you receive, not the output you never get. Interruption-safe
+              AI inference payments on Stellar — settle acknowledged batches and recover unused
+              funds when a stream stops.
+            </p>
 
-              <div className="flex flex-col gap-2">
-                <div className="flex justify-between items-baseline text-xs text-zinc-400 gap-2 flex-wrap">
-                  <span>Escrow conservation</span>
-                  <span className="font-mono tf-num">1.000 XLM deposited · 0.000 remaining</span>
-                </div>
-                <div
-                  className="h-2.5 w-full rounded-full overflow-hidden bg-[#171b22] border border-white/[0.08] flex"
-                  role="img"
-                  aria-label="5 percent settled to provider, 95 percent refunded to buyer"
-                >
-                  <div
-                    className="h-full bg-gradient-to-r from-emerald-500 to-emerald-400 shadow-[0_0_12px_rgba(16,185,129,.5)]"
-                    style={{ width: `${paidPct.toFixed(2)}%` }}
-                  />
-                  <div
-                    className="h-full bg-slate-400/25"
-                    style={{ width: `${refundPct.toFixed(2)}%` }}
-                  />
-                </div>
-                <div className="flex justify-between gap-3 flex-wrap font-mono text-[11px] text-zinc-500 tf-num">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-sm bg-emerald-400" />
-                    Paid {story.payout} XLM
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-sm bg-slate-400/45" />
-                    Refunded {story.refund} XLM
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <div className="tf-inset p-3">
-                  <b className="block text-2xl font-semibold tracking-tight text-zinc-100 tf-num">
-                    {story.generated}
-                  </b>
-                  <span className="text-xs text-zinc-400">Generated</span>
-                </div>
-                <div className="tf-inset p-3">
-                  <b className="block text-2xl font-semibold tracking-tight text-emerald-400 tf-num">
-                    {story.acknowledged}
-                  </b>
-                  <span className="text-xs text-zinc-400">Acknowledged</span>
-                </div>
-                <div className="tf-inset p-3">
-                  <b className="block text-2xl font-semibold tracking-tight text-amber-400 tf-num">
-                    {story.unacknowledged}
-                  </b>
-                  <span className="text-xs text-zinc-400">Unacknowledged</span>
-                </div>
-              </div>
-
-              <div className="flex justify-between items-center gap-3 flex-wrap pt-3 border-t border-white/[0.08] font-mono text-xs text-zinc-500 tf-num">
-                <span>Network fees (separate from cap)</span>
-                <strong className="text-zinc-300 font-semibold">{story.fees} test XLM</strong>
-              </div>
-            </aside>
-          </section>
-
-          {/* Problem Statement & Solution */}
-          <section className="mb-14 scroll-mt-20" id="problem">
-            <div className="flex items-end justify-between gap-4 flex-wrap mb-5 pb-3.5 border-b border-white/[0.08]">
-              <div>
-                <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-emerald-400 mb-1.5">
-                  00 · Why TokenFlow Exists
-                </div>
-                <h2 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] text-zinc-100">
-                  The streaming payment mismatch — and how we bound it
-                </h2>
-              </div>
-              <p className="text-[13.5px] text-zinc-400 max-w-[46ch]">
-                Built for autonomous agents and AI inference APIs where streams can drop, stall, or
-                be canceled mid-response.
-              </p>
+            {/* Pure White Primary Pill CTA (exact reference match) */}
+            <div className="flex flex-wrap items-center justify-center gap-3 mb-14">
+              <Link
+                href="/dashboard"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-white text-[#050608] hover:bg-zinc-200 text-[13.5px] font-semibold tracking-tight shadow-[0_0_32px_rgba(255,255,255,0.22)] transition-all"
+              >
+                Explore TokenFlow
+              </Link>
+              <a
+                href="#ack"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-white/[0.06] border border-white/[0.14] text-zinc-200 hover:bg-white/[0.12] hover:text-white text-[13.5px] font-medium backdrop-blur-md transition-colors"
+              >
+                View Testnet Proof ↓
+              </a>
             </div>
 
-            <div className="grid lg:grid-cols-2 gap-5">
-              {/* Problem Panel */}
-              <div className="rounded-2xl border border-amber-500/25 bg-gradient-to-b from-amber-500/[0.045] to-[#0d0f12] p-5 sm:p-6 flex flex-col justify-between gap-5">
+            {/* Centered Luminous Dark Glass Emblem sitting inside the vertical beam */}
+            <div className="relative flex flex-col items-center mb-16 sm:mb-20">
+              <div className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl bg-[#111318]/90 border border-white/25 grid place-items-center text-white shadow-[0_0_50px_rgba(255,255,255,0.22),inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-md">
+                <DiamondMark className="w-8 h-8" />
+              </div>
+              <div className="mt-4 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0a0c10]/85 border border-white/[0.1] font-mono text-[11px] text-zinc-300 backdrop-blur-md tf-num">
+                <span className="text-emerald-400">0.050 XLM settled</span>
+                <span className="text-zinc-600">·</span>
+                <span>0.950 XLM refunded</span>
+                <span className="text-zinc-600">·</span>
+                <span>50/68 tokens paid</span>
+              </div>
+            </div>
+
+            {/* Monochrome Stack / Ecosystem Strip */}
+            <div className="w-full pt-4 flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-zinc-400/80 text-[13px] font-medium tracking-tight">
+              {STACK_LOGOS.map((item) => (
+                <span
+                  key={item}
+                  className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-zinc-200 transition-colors"
+                >
+                  <span className="w-1 h-1 rounded-full bg-zinc-600" />
+                  {item}
+                </span>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* BAND 1: INTRODUCTION — What is TokenFlow? (Problem & Solution) */}
+        <section id="intro" className="max-w-[1060px] mx-auto px-5 sm:px-6 py-20 scroll-mt-20">
+          <div className="text-center max-w-[680px] mx-auto mb-12">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.1] font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400 mb-4">
+              <DiamondMark className="w-3 h-3 text-zinc-300" />
+              Introduction
+            </div>
+            <h2 className="text-3xl sm:text-[42px] font-semibold tracking-[-0.035em] text-white leading-tight mb-4">
+              What is TokenFlow?
+            </h2>
+            <p className="text-[14.5px] sm:text-[15.5px] text-zinc-400 leading-relaxed">
+              AI streams can fail, connections can drop, and requests can be interrupted.
+              Interrupted AI streams leave buyers paying for unacknowledged output and providers
+              exposed to unpaid work. TokenFlow settles AI inference payments on Stellar in
+              verified, acknowledged batches — refunding unused funds automatically.
+            </p>
+          </div>
+
+          {/* 3 Horizontal Dark Glass Feature Pills (exact reference match) */}
+          <div className="grid md:grid-cols-3 gap-4">
+            {[
+              {
+                title: 'Problem: Unbounded Risk',
+                sub: 'Advance max authorization leaves buyers overpaying on disconnects; postpay leaves providers exposed.',
+                icon: (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d="M12 9v4m0 4h.01M10.3 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                ),
+              },
+              {
+                title: 'Solution: Batch ACKs',
+                sub: 'Authorize payments incrementally every ≤ 25 verified tokens using dual Ed25519 commitments.',
+                icon: (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                ),
+              },
+              {
+                title: 'Automatic Soroban Refund',
+                sub: 'Close the channel at the highest valid voucher — provider gets paid, buyer recovers unused XLM.',
+                icon: (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d="M4 7v10c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5V7M4 7c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5M4 7c0-2 3.6-3.5 8-3.5s8 1.5 8 3.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                ),
+              },
+            ].map((card) => (
+              <div
+                key={card.title}
+                className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] hover:border-white/[0.16] p-5 flex items-start gap-4 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+              >
+                <div className="w-11 h-11 rounded-xl bg-[#13151b] border border-white/[0.1] grid place-items-center text-zinc-200 flex-none">
+                  {card.icon}
+                </div>
                 <div>
-                  <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08] mb-4">
-                    <span className="font-mono text-xs font-semibold uppercase tracking-wider text-amber-400">
-                      The Problem
-                    </span>
-                    <span className="badge badge-warn">Unbounded Exposure</span>
-                  </div>
-                  <h3 className="text-xl font-semibold tracking-[-0.025em] text-zinc-100 mb-2.5">
-                    Interrupted AI streams break both prepay and postpay.
-                  </h3>
-                  <p className="text-sm text-zinc-400 leading-relaxed mb-4">
-                    Interrupted AI streams can leave buyers paying for unacknowledged output and
-                    providers exposed to unpaid work:
-                  </p>
-                  <div className="space-y-2.5">
-                    <div className="tf-inset p-3.5 border-l-2 border-l-amber-500">
-                      <div className="text-xs font-mono uppercase tracking-wider text-amber-300 mb-1">
-                        Advance Max Authorization
-                      </div>
-                      <p className="text-xs text-zinc-300 leading-relaxed">
-                        The buyer signs the full <span className="font-mono text-zinc-100">1.000 XLM</span> cap
-                        up front. If the connection drops after 50 tokens, a maximum fallback can
-                        exceed acknowledged usage by <span className="font-mono text-amber-300">95%</span>.
-                      </p>
-                    </div>
-                    <div className="tf-inset p-3.5 border-l-2 border-l-amber-500/60">
-                      <div className="text-xs font-mono uppercase tracking-wider text-zinc-300 mb-1">
-                        Pay-After-Completion
-                      </div>
-                      <p className="text-xs text-zinc-400 leading-relaxed">
-                        Waiting until end-of-stream for a signature leaves the provider generating
-                        an entire response with zero cryptographic claim if the client disappears.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                <div className="pt-3 border-t border-white/[0.08] font-mono text-xs text-zinc-500">
-                  Failure mode: no deterministic stopping point when a live stream breaks.
+                  <h3 className="text-[14.5px] font-semibold text-white mb-1">{card.title}</h3>
+                  <p className="text-xs text-zinc-400 leading-relaxed">{card.sub}</p>
                 </div>
               </div>
+            ))}
+          </div>
+        </section>
 
-              {/* Solution Panel */}
-              <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-b from-emerald-500/[0.05] to-[#0d0f12] p-5 sm:p-6 flex flex-col justify-between gap-5">
-                <div>
-                  <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08] mb-4">
-                    <span className="font-mono text-xs font-semibold uppercase tracking-wider text-emerald-400">
-                      The Solution
-                    </span>
-                    <span className="badge badge-ok">Bounded Batch ACKs</span>
+        {/* BAND 2: HOW IT WORKS — 4 Tall Dark Sculptural Cards */}
+        <section id="how" className="max-w-[1140px] mx-auto px-5 sm:px-6 py-20 scroll-mt-20">
+          <div className="text-center max-w-[660px] mx-auto mb-12">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.1] font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400 mb-4">
+              <DiamondMark className="w-3 h-3 text-zinc-300" />
+              Escrow · Verify · Sign · Settle
+            </div>
+            <h2 className="text-3xl sm:text-[42px] font-semibold tracking-[-0.035em] text-white leading-tight mb-3">
+              How it Works
+            </h2>
+            <p className="text-[14.5px] text-zinc-400 leading-relaxed">
+              Intelligent payments that stop when inference stops. Instead of authorizing the
+              maximum cost upfront, buyers sign incremental commitments as batches arrive.
+            </p>
+          </div>
+
+          {/* 4-Column Tall Reference Cards */}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Card 1: Open Escrow (Radial Glow Emblem — matches "Choose Node") */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] p-5 flex flex-col justify-between min-h-[340px] overflow-hidden relative shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="text-center">
+                <h3 className="text-[16px] font-semibold text-white mb-2">Open Escrow</h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Deposit 1.000 test XLM once into a Soroban one-way channel with a hard spend cap.
+                </p>
+              </div>
+              <div className="relative h-44 flex items-center justify-center mt-4">
+                <div className="w-36 h-36 rounded-full bg-radial bg-[radial-gradient(circle,rgba(255,255,255,0.16)_0%,rgba(255,255,255,0.04)_45%,transparent_72%)] flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-2xl bg-[#14171e] border border-white/25 grid place-items-center text-white shadow-[0_0_28px_rgba(255,255,255,0.2)]">
+                    <DiamondMark className="w-6 h-6" />
                   </div>
-                  <h3 className="text-xl font-semibold tracking-[-0.025em] text-zinc-100 mb-2.5">
-                    Intelligent payments that stop when inference stops.
-                  </h3>
-                  <p className="text-sm text-zinc-400 leading-relaxed mb-4">
-                    TokenFlow introduces a new approach to AI micropayments using Stellar payment
-                    channels. Instead of authorizing the maximum cost of a request upfront, users
-                    authorize payments incrementally as they acknowledge batches of generated output.
-                    Each acknowledgment creates a verifiable payment commitment, allowing the
-                    provider to settle earned funds while the buyer recovers the unused deposit.
-                  </p>
-                  <div className="space-y-2.5">
-                    <div className="tf-inset p-3.5 flex gap-3 items-start">
-                      <span className="font-mono text-xs font-semibold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 rounded-md px-1.5 py-0.5 flex-none">
-                        01
-                      </span>
-                      <div>
-                        <div className="text-xs font-semibold text-zinc-100">
-                          Single Soroban Escrow Deposit
-                        </div>
-                        <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-                          Buyer locks <span className="font-mono text-zinc-200">1.000 XLM</span> once
-                          with a strict spend cap. All batch payments happen off-chain via signed
-                          cumulative vouchers.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="tf-inset p-3.5 flex gap-3 items-start">
-                      <span className="font-mono text-xs font-semibold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 rounded-md px-1.5 py-0.5 flex-none">
-                        02
-                      </span>
-                      <div>
-                        <div className="text-xs font-semibold text-zinc-100">
-                          Cryptographic Batch Verification
-                        </div>
-                        <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-                          Provider offers ≤ 25 tokens at a time. The client checks exact token IDs
-                          and SHA-256 text digest before signing the next cumulative increment
-                          (<span className="font-mono text-emerald-300">0.025 → 0.050 XLM</span>).
-                        </p>
-                      </div>
-                    </div>
-                    <div className="tf-inset p-3.5 flex gap-3 items-start">
-                      <span className="font-mono text-xs font-semibold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 rounded-md px-1.5 py-0.5 flex-none">
-                        03
-                      </span>
-                      <div>
-                        <div className="text-xs font-semibold text-zinc-100">
-                          Interruption-Safe Close &amp; Refund
-                        </div>
-                        <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
-                          Stop anytime: the channel settles the highest valid ACK on chain
-                          (<span className="font-mono text-emerald-300">0.050 XLM</span> paid,{' '}
-                          <span className="font-mono text-zinc-200">0.950 XLM</span> refunded).
-                          Provider risks at most one unpaid batch.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <div className="pt-3 border-t border-white/[0.08] font-mono text-xs text-emerald-400/90">
-                  Result: 0 excess authorization for buyer · ≤ 1 batch max unpaid risk for provider.
                 </div>
               </div>
             </div>
-          </section>
 
-          {/* 01 · Cryptographic Batch Ledger */}
-          <section className="mb-14 scroll-mt-20" id="ack">
-            <div className="flex items-end justify-between gap-4 flex-wrap mb-5 pb-3.5 border-b border-white/[0.08]">
-              <div>
-                <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-emerald-400 mb-1.5">
-                  01 · Cryptographic Batch Ledger
-                </div>
-                <h2 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] text-zinc-100">
-                  Follow the acknowledgments
-                </h2>
+            {/* Card 2: Stream Batches (Layered List — matches "Deploy to CORA") */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] p-5 flex flex-col justify-between min-h-[340px] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="text-center">
+                <h3 className="text-[16px] font-semibold text-white mb-2">Stream Batches</h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Qwen2.5 delivers ≤ 25 tokens per batch with canonical IDs and SHA-256 digests.
+                </p>
               </div>
-              <p className="text-[13.5px] text-zinc-400 max-w-[46ch]">
-                Each batch binds exact token IDs, UTF-8 text digest, and cumulative voucher stroops
-                with dual Ed25519 signatures before the next batch is generated.
-              </p>
+              <div className="mt-5 space-y-1.5 font-mono text-[11px]">
+                <div className="px-3 py-2 rounded-lg bg-white/[0.02] border border-white/[0.05] text-zinc-500 flex justify-between">
+                  <span>Batch 01 · 25 tok</span>
+                  <span>0.025 XLM</span>
+                </div>
+                <div className="px-3 py-2.5 rounded-lg bg-white/[0.09] border border-white/[0.2] text-white flex justify-between shadow-[0_8px_20px_rgba(0,0,0,0.45)]">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    Batch 02 · 25 tok
+                  </span>
+                  <span className="text-emerald-300">0.050 XLM</span>
+                </div>
+                <div className="px-3 py-2 rounded-lg bg-white/[0.02] border border-white/[0.05] text-amber-400/80 flex justify-between">
+                  <span>Batch 03 · 18 tok</span>
+                  <span>Halted</span>
+                </div>
+                <div className="px-3 py-2 rounded-lg bg-white/[0.015] border border-white/[0.04] text-zinc-600 flex justify-between">
+                  <span>Close · Ledger</span>
+                  <span>6,506,652</span>
+                </div>
+              </div>
             </div>
 
-            <div className="relative flex flex-col gap-4 pl-6 sm:pl-7 before:content-[''] before:absolute before:left-[9px] before:top-6 before:bottom-6 before:w-px before:bg-gradient-to-b before:from-emerald-500/35 before:via-emerald-500/35 before:to-amber-500/35">
-              {story.batches.map((b) => {
-                const prevS = Number(b.previous)
-                const amtS = Number(b.amount)
-                const deltaS = b.paid ? amtS - prevS : 0
-                return (
-                  <article
-                    key={b.index}
-                    className={
-                      'relative rounded-[15px] border p-5 transition-colors ' +
-                      (b.paid
-                        ? 'bg-[#0d0f12] border-white/[0.08] hover:border-white/[0.15]'
-                        : 'bg-gradient-to-b from-amber-500/[0.045] to-[#0d0f12] border-amber-500/30')
-                    }
-                  >
-                    {/* Timeline Node */}
-                    <span
-                      className={
-                        'absolute -left-[22px] sm:-left-[24px] top-6 w-[11px] h-[11px] rounded-full border-2 border-[#08090a] ' +
-                        (b.paid
-                          ? 'bg-emerald-400 shadow-[0_0_0_3px_rgba(16,185,129,.15)]'
-                          : 'bg-[#08090a] border-amber-400 shadow-[0_0_0_3px_rgba(245,158,11,.15)]')
-                      }
-                    />
-
-                    <div className="flex items-center justify-between gap-3 flex-wrap mb-3.5">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <span className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-100">
-                          Batch {String(b.index).padStart(2, '0')} · {b.units} tokens
-                        </span>
-                        {b.paid ? (
-                          <span className="badge badge-ok">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                            Signed &amp; ACKed
-                          </span>
-                        ) : (
-                          <span className="badge badge-warn">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                            Interrupted · No Signature
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="text-right tf-num">
-                        <div
-                          className={
-                            'text-[17px] font-semibold tracking-tight ' +
-                            (b.paid ? 'text-emerald-400' : 'text-amber-400')
-                          }
-                        >
-                          {b.paid
-                            ? `${xlmFromStroops(amtS)} XLM cumulative`
-                            : '0.000 XLM delta · Halted'}
-                        </div>
-                        <div className="font-mono text-[11.5px] text-zinc-500">
-                          {b.paid
-                            ? `+${xlmFromStroops(deltaS)} XLM (${deltaS.toLocaleString()} stroops)`
-                            : `${b.units} offered tokens · unsigned`}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div
-                      className={
-                        'bg-[#12151a] border border-white/[0.08] border-l-2 rounded-[10px] px-4 py-3.5 font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words mb-3.5 ' +
-                        (b.paid
-                          ? 'border-l-emerald-500 text-zinc-100'
-                          : 'border-l-amber-500 text-zinc-400')
-                      }
-                    >
-                      {b.text}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-3 flex-wrap font-mono text-xs text-zinc-500 mb-2">
-                      <div className="flex gap-4 flex-wrap">
-                        <span>
-                          digest <strong className="text-zinc-300 font-medium">{shortHex(b.digest, 12, 8)}</strong>
-                        </span>
-                        <span>
-                          tokens <strong className="text-zinc-300 font-medium">{b.ids.length || b.units}</strong>
-                        </span>
-                        <span>
-                          eof <strong className="text-zinc-300 font-medium">{b.eof ? 'true' : 'false'}</strong>
-                        </span>
-                      </div>
-                      <span>{b.paid ? 'Ed25519 verified' : 'unsigned offer'}</span>
-                    </div>
-
-                    <details className="border-t border-white/[0.08] mt-2 pt-2.5 group">
-                      <summary
-                        className={
-                          'cursor-pointer list-none flex items-center justify-between gap-2 font-mono text-[13px] font-medium py-1 select-none ' +
-                          (b.paid ? 'text-emerald-400' : 'text-amber-400')
-                        }
-                      >
-                        <span>
-                          {b.paid
-                            ? 'Inspect signed ACK, token IDs & raw proof'
-                            : 'Inspect unaccepted offer & token IDs'}
-                        </span>
-                        <span className="w-[22px] h-[22px] rounded-md bg-[#12151a] border border-white/[0.08] grid place-items-center text-zinc-400 text-sm">
-                          +
-                        </span>
-                      </summary>
-                      <div className="mt-3 space-y-3">
-                        <div className="grid sm:grid-cols-2 gap-2">
-                          <div className="tf-inset p-3">
-                            <div className="font-mono text-[10.5px] uppercase tracking-wider text-zinc-500 mb-1">
-                              SHA-256 Digest
-                            </div>
-                            <div className="font-mono text-xs text-zinc-200 break-all">
-                              {b.digest}
-                            </div>
-                          </div>
-                          <div className="tf-inset p-3">
-                            <div className="font-mono text-[10.5px] uppercase tracking-wider text-zinc-500 mb-1">
-                              Cumulative Authorization
-                            </div>
-                            <div className="font-mono text-xs text-zinc-200">
-                              {b.paid
-                                ? `${amtS.toLocaleString()} stroops (${xlmFromStroops(amtS)} XLM)`
-                                : 'Not signed (prior 500,000 stroops stands)'}
-                            </div>
-                          </div>
-                          <div className="tf-inset p-3">
-                            <div className="font-mono text-[10.5px] uppercase tracking-wider text-zinc-500 mb-1">
-                              {b.paid ? 'Ed25519 Binding Sig' : 'Settlement Impact'}
-                            </div>
-                            <div className="font-mono text-xs text-zinc-200 break-all">
-                              {b.paid && b.binding
-                                ? shortHex(b.binding, 18, 12)
-                                : '0 stroops added · excluded from final close'}
-                            </div>
-                          </div>
-                          <div className="tf-inset p-3">
-                            <div className="font-mono text-[10.5px] uppercase tracking-wider text-zinc-500 mb-1">
-                              {b.paid ? 'Soroban Voucher Sig' : 'Challenge Realm'}
-                            </div>
-                            <div className="font-mono text-xs text-zinc-200 break-all">
-                              {b.paid && b.signature
-                                ? shortHex(b.signature, 18, 12)
-                                : 'tokenflow.local · never acknowledged'}
-                            </div>
-                          </div>
-                        </div>
-
-                        {b.ids.length > 0 && b.pieces.length === b.ids.length ? (
-                          <div>
-                            <div className="font-mono text-[10.5px] uppercase tracking-wider text-zinc-500 mb-1.5">
-                              Verified Qwen2.5 Token IDs ({b.ids.length})
-                            </div>
-                            <div className="flex flex-wrap gap-1.5 tf-inset p-2.5">
-                              {b.ids.map((tid, idx) => (
-                                <span
-                                  key={`${tid}-${idx}`}
-                                  className="inline-flex items-center gap-1.5 bg-[#171b22] border border-white/[0.08] rounded-md px-2 py-0.5 font-mono text-[11.5px] text-zinc-200"
-                                >
-                                  <i className="not-italic text-zinc-500 text-[10px]">{tid}</i>
-                                  {b.pieces[idx].replace(/\n/g, '↵').replace(/ /g, '·')}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        ) : null}
-
-                        <pre className="bg-[#060708] border border-white/[0.08] rounded-[10px] p-3.5 font-mono text-[11.5px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words max-h-[340px] overflow-y-auto">
-                          {JSON.stringify(b.raw, null, 2)}
-                        </pre>
-                      </div>
-                    </details>
-                  </article>
-                )
-              })}
+            {/* Card 3: Sign Voucher (Isometric 3D Cube — matches "Register + Publish") */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] p-5 flex flex-col justify-between min-h-[340px] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="text-center">
+                <h3 className="text-[16px] font-semibold text-white mb-2">Sign Commitment</h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Client verifies output locally and signs a cumulative Ed25519 voucher off-chain.
+                </p>
+              </div>
+              <div className="mt-3 flex flex-col items-center">
+                <img
+                  src="/images/iso-cube.jpg"
+                  alt="Modular cryptographic commitment blocks"
+                  className="w-36 h-36 object-contain mix-blend-lighten opacity-95"
+                />
+                <div className="w-full mt-2 px-3 py-1.5 rounded-full bg-[#13161d] border border-white/[0.12] flex items-center justify-between text-[11px] font-mono text-zinc-300">
+                  <span>Voucher: 0.050 XLM</span>
+                  <span className="w-5 h-5 rounded-full bg-white/15 grid place-items-center text-white text-[10px]">
+                    ↑
+                  </span>
+                </div>
+              </div>
             </div>
-          </section>
 
-          {/* 02 & 03 · On-Chain Proof + Offline Watcher */}
-          <section className="grid lg:grid-cols-2 gap-5 mb-14">
-            <div className="tf-panel p-5 sm:p-6 scroll-mt-20" id="onchain">
-              <div className="flex items-center justify-between gap-2 flex-wrap pb-3.5 border-b border-white/[0.08]">
-                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  02 · On-Chain Record
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="badge badge-ok">Qwen2.5 Session</span>
+            {/* Card 4: Settle & Refund (Code Terminal — matches "Playground Mode") */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] p-5 flex flex-col justify-between min-h-[340px] overflow-hidden shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="text-center">
+                <h3 className="text-[16px] font-semibold text-white mb-2">Settle &amp; Refund</h3>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  On interrupt, Soroban pays the highest valid ACK and refunds the unused deposit.
+                </p>
+              </div>
+              <div className="mt-5 rounded-xl bg-[#060709] border border-white/[0.1] overflow-hidden">
+                <div className="px-3 py-2 border-b border-white/[0.07] flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-white/20" />
+                  <span className="w-2 h-2 rounded-full bg-white/20" />
+                  <span className="w-2 h-2 rounded-full bg-white/20" />
+                </div>
+                <pre className="p-3 font-mono text-[10.5px] leading-5 text-zinc-400 overflow-hidden">
+{`{
+  "generated": 68,
+  "acknowledged": 50,
+  "payout": "0.050 XLM",
+  "refund": "0.950 XLM",
+  "balance": "0"
+}`}
+                </pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* BAND 3: WHAT WE PROVE — 3-Col + 2-Col Bento Showcase (exact reference match!) */}
+        <section id="provide" className="max-w-[1140px] mx-auto px-5 sm:px-6 py-20 scroll-mt-20">
+          <div className="text-center max-w-[660px] mx-auto mb-12">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/[0.04] border border-white/[0.1] font-mono text-[10px] uppercase tracking-[0.16em] text-zinc-400 mb-4">
+              <DiamondMark className="w-3 h-3 text-zinc-300" />
+              Verified on Stellar Testnet · Protocol {story.protocolVersion}
+            </div>
+            <h2 className="text-3xl sm:text-[42px] font-semibold tracking-[-0.035em] text-white leading-tight mb-3">
+              What we prove
+            </h2>
+            <p className="text-[14.5px] text-zinc-400 leading-relaxed">
+              Every claim is backed by real Stellar Testnet transactions, signed Ed25519 batch
+              proofs, and an independent offline verifier.
+            </p>
+          </div>
+
+          {/* Top 3-Column Bento Row */}
+          <div className="grid md:grid-cols-3 gap-4 mb-4">
+            {/* Bento 1: Hardware Tile Grid + 68/50 Proof */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] overflow-hidden flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="relative h-48 overflow-hidden bg-[#060709]">
+                <img
+                  src="/images/bento-grid.jpg"
+                  alt="TokenFlow Soroban channel kernel"
+                  className="w-full h-full object-cover opacity-90"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c10] via-transparent to-transparent" />
+              </div>
+              <div className="p-5 pt-2">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <h3 className="text-[16px] font-semibold text-white">68 Generated · 50 Paid</h3>
+                  <span className="font-mono text-[11px] text-emerald-400 tf-num">0.050 XLM</span>
+                </div>
+                <p className="text-xs text-zinc-400 leading-relaxed mb-3">
+                  Real Qwen2.5-0.5B inference interrupted before Batch 3. Provider received 0.050
+                  XLM and buyer recovered 0.950 XLM on ledger {closeTx.ledger.toLocaleString()}.
+                </p>
+                <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden flex">
+                  <div className="h-full bg-emerald-400" style={{ width: `${paidPct}%` }} />
+                  <div className="h-full bg-white/20 flex-1" />
+                </div>
+              </div>
+            </div>
+
+            {/* Bento 2: Stacked Live ACK Ledger Preview */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] overflow-hidden flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="h-48 p-5 flex flex-col justify-center gap-2 bg-gradient-to-b from-white/[0.03] to-transparent">
+                <div className="px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.06] font-mono text-[11px] text-zinc-500 flex justify-between">
+                  <span>Batch 01 · 25 tokens</span>
+                  <span>0.025 XLM ✓</span>
+                </div>
+                <div className="px-3.5 py-2.5 rounded-lg bg-white/[0.09] border border-white/[0.2] font-mono text-[11.5px] text-white flex justify-between shadow-lg">
+                  <span>Batch 02 · 25 tokens</span>
+                  <span className="text-emerald-300">0.050 XLM ✓</span>
+                </div>
+                <div className="px-3 py-2 rounded-lg bg-amber-500/[0.07] border border-amber-500/25 font-mono text-[11px] text-amber-300 flex justify-between">
+                  <span>Batch 03 · 18 tokens</span>
+                  <span>Interrupted ⊘</span>
+                </div>
+              </div>
+              <div className="p-5 pt-2">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <h3 className="text-[16px] font-semibold text-white">Dual-Signed ACKs</h3>
                   <Link
                     href="/dashboard?run=story"
                     className="font-mono text-[11px] text-emerald-400 hover:text-emerald-300"
@@ -634,52 +444,38 @@ export default function LandingPage() {
                     Replay →
                   </Link>
                 </div>
-              </div>
-
-              <code className="block font-mono text-xs text-zinc-200 bg-[#12151a] border border-white/[0.08] rounded-[9px] px-3 py-2.5 break-all my-4">
-                {story.channel}
-              </code>
-
-              <div className="space-y-2.5">
-                {story.transactions.map((t, i) => (
-                  <div
-                    key={t.id}
-                    className="bg-[#12151a] border border-white/[0.08] hover:border-white/[0.15] rounded-[11px] px-3.5 py-3 transition-colors"
-                  >
-                    <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
-                      <span className="text-[13px] font-semibold text-zinc-100">
-                        {storyMeta[i][0]}
-                      </span>
-                      <span className="font-mono text-[11.5px] text-zinc-500 tf-num">
-                        Ledger {t.ledger.toLocaleString()} · fee {xlmFromStroops(t.fee, 7)} XLM ·{' '}
-                        {storyMeta[i][1]}
-                      </span>
-                    </div>
-                    <a
-                      className="block font-mono text-xs text-emerald-400 hover:text-emerald-300 hover:underline break-all"
-                      href={`https://stellar.expert/explorer/testnet/tx/${t.id}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t.id} ↗
-                    </a>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-4 px-3.5 py-3 rounded-[10px] bg-emerald-500/10 border border-emerald-500/30 font-mono text-xs text-emerald-300">
-                Verified transfer conservation: 1.0000000 XLM escrowed → 0.0500000 provider +
-                0.9500000 buyer · channel balance 0
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Every batch binds exact token IDs, UTF-8 text SHA-256 digest, and cumulative
+                  Soroban voucher stroops with durable SQLite WAL replay protection.
+                </p>
               </div>
             </div>
 
-            <div className="tf-panel p-5 sm:p-6 scroll-mt-20" id="watch">
-              <div className="flex items-center justify-between gap-2 flex-wrap pb-3.5 border-b border-white/[0.08]">
-                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  03 · Gateway Offline · Fixture
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="badge">Independent Watcher</span>
+            {/* Bento 3: Offline Watcher Recovery */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] overflow-hidden flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="h-48 p-5 flex flex-col justify-center bg-gradient-to-b from-white/[0.03] to-transparent">
+                <div className="grid grid-cols-2 gap-2 font-mono">
+                  <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.07]">
+                    <div className="text-[11px] text-white tf-num">6,506,634</div>
+                    <div className="text-[10px] text-zinc-500 mt-0.5">Close initiated</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+                    <div className="text-[11px] text-emerald-300 tf-num">6,506,635</div>
+                    <div className="text-[10px] text-emerald-400/80 mt-0.5">Watcher 0.075 XLM</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-white/[0.03] border border-white/[0.07]">
+                    <div className="text-[11px] text-zinc-300 tf-num">6,506,650</div>
+                    <div className="text-[10px] text-zinc-500 mt-0.5">Waiting deadline</div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+                    <div className="text-[11px] text-emerald-300 tf-num">6,506,652</div>
+                    <div className="text-[10px] text-emerald-400/80 mt-0.5">Refund 0.925 XLM</div>
+                  </div>
+                </div>
+              </div>
+              <div className="p-5 pt-2">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <h3 className="text-[16px] font-semibold text-white">Offline Watcher</h3>
                   <Link
                     href="/dashboard?run=watch"
                     className="font-mono text-[11px] text-emerald-400 hover:text-emerald-300"
@@ -687,69 +483,224 @@ export default function LandingPage() {
                     Replay →
                   </Link>
                 </div>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Even when the gateway goes dark, an independent watcher settles the highest valid
+                  voucher 15 ledgers before deadline while the buyer recovers 0.925 XLM.
+                </p>
               </div>
+            </div>
+          </div>
 
-              <p className="text-[13.5px] text-zinc-400 mt-3.5 leading-relaxed">
-                Three deterministic batches. While the gateway stayed offline, the buyer initiated
-                unilateral close at ledger 6,506,634. An independent watcher settled 0.075 XLM one
-                ledger later — 15 ledgers before deadline — and the buyer recovered 0.925 XLM.
-                Controlled test only.
-              </p>
+          {/* Bottom 2 Wide Bento Cards (exact match to reference bottom row!) */}
+          <div className="grid lg:grid-cols-2 gap-4">
+            {/* Left Wide Card: Sculptural Metallic Ribbon + Exposure Comparison */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] overflow-hidden flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="relative h-52 overflow-hidden bg-[#060709]">
+                <img
+                  src="/images/bento-ribbon.jpg"
+                  alt="Bounded authorization comparison"
+                  className="w-full h-full object-cover opacity-90"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#0b0c10] via-[#0b0c10]/30 to-transparent" />
+              </div>
+              <div className="p-6 pt-2">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-lg font-semibold text-white">Zero Excess Authorization</h3>
+                  <span className="font-mono text-[11px] text-zinc-400">48 local observations</span>
+                </div>
+                <p className="text-xs text-zinc-400 leading-relaxed mb-4">
+                  Under an advance maximum fallback, a mid-stream disconnect leaves 1.000 XLM
+                  authorized. TokenFlow authorized only 0.050 XLM — keeping 95% of the deposit
+                  unsigned.
+                </p>
+                <div className="space-y-2.5 font-mono text-[11px] tf-num">
+                  <div>
+                    <div className="flex justify-between text-zinc-400 mb-1">
+                      <span>Advance max fallback</span>
+                      <span className="text-amber-300">1.000 XLM (100%)</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                      <div className="h-full w-full bg-amber-400/80" />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-zinc-200 mb-1">
+                      <span>TokenFlow batch billing</span>
+                      <span className="text-emerald-300">0.050 XLM (5.0%)</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                      <div className="h-full bg-emerald-400" style={{ width: '5%' }} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
 
-              <code className="block font-mono text-xs text-zinc-200 bg-[#12151a] border border-white/[0.08] rounded-[9px] px-3 py-2.5 break-all my-3.5">
-                {watch.channel}
-              </code>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
-                {[
-                  ['6,506,634', 'Buyer initiates close', false],
-                  ['6,506,635', 'Watcher settles 0.075', true],
-                  ['6,506,650', 'Waiting deadline', false],
-                  ['6,506,652', 'Buyer refunds 0.925', true],
-                ].map(([ledger, label, hit]) => (
-                  <div
-                    key={String(ledger)}
-                    className={
-                      'rounded-[9px] border p-2.5 ' +
-                      (hit
-                        ? 'bg-emerald-500/10 border-emerald-500/30'
-                        : 'bg-[#12151a] border-white/[0.08]')
-                    }
-                  >
-                    <b
-                      className={
-                        'block font-mono text-xs font-semibold tf-num ' +
-                        (hit ? 'text-emerald-400' : 'text-zinc-100')
-                      }
-                    >
-                      {ledger}
-                    </b>
-                    <span className="block text-[11px] text-zinc-500 mt-0.5 leading-snug">
-                      {label}
+            {/* Right Wide Card: Dark Code Terminal — Independent Offline Verifier */}
+            <div className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] overflow-hidden flex flex-col justify-between shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
+              <div className="p-5 pb-0">
+                <div className="rounded-xl bg-[#060709] border border-white/[0.1] overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-white/[0.07] flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                      <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                    </div>
+                    <span className="font-mono text-[10.5px] text-zinc-500">
+                      Node 26.14.0 · Stellar JS SDK 17.5.0
                     </span>
                   </div>
-                ))}
+                  <pre className="p-4 font-mono text-[11.5px] leading-6 text-zinc-300 overflow-x-auto">
+<span className="text-zinc-500">$</span> <span className="text-emerald-300">(cd verify &amp;&amp; npm ci --ignore-scripts) &amp;&amp; node verify/validate.mjs</span>
+{'\n'}<span className="text-emerald-400">PASS</span> watch 3 ACKs; stroops 750000 / 9250000
+{'\n'}<span className="text-emerald-400">PASS</span> story 2 ACKs; stroops 500000 / 9500000
+{'\n'}<span className="text-emerald-400">PASS</span> cut   1 ACK;  stroops 250000 / 9750000
+                  </pre>
+                </div>
               </div>
+              <div className="p-6">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-lg font-semibold text-white">Independent Offline Verifier</h3>
+                  <a
+                    href="#verify"
+                    className="font-mono text-[11px] text-emerald-400 hover:text-emerald-300"
+                  >
+                    Full scope ↓
+                  </a>
+                </div>
+                <p className="text-xs text-zinc-400 leading-relaxed">
+                  Recomputes SHA-256 content digests, Ed25519 binding &amp; Soroban voucher
+                  signatures, archived RPC envelopes, and exact stroop transfer conservation — with
+                  zero wallet or private keys.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
 
-              <div className="space-y-2.5">
-                {watch.transactions.slice(2).map((t, i) => (
+        {/* BAND 4: FULL CRYPTOGRAPHIC PROOF EXPLORER (#ack, #onchain, #watch, #verify) */}
+        <section id="ack" className="max-w-[1140px] mx-auto px-5 sm:px-6 py-16 border-t border-white/[0.06] scroll-mt-20">
+          <div className="flex items-end justify-between gap-4 flex-wrap mb-8">
+            <div>
+              <div className="font-mono text-[10.5px] uppercase tracking-[0.16em] text-zinc-400 mb-2">
+                Recorded Session · Run {story.id.slice(0, 8)}
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-white">
+                Cryptographic ACK Ledger &amp; On-Chain Receipts
+              </h2>
+            </div>
+            <Link
+              href="/dashboard?run=story"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.06] border border-white/[0.12] text-xs font-medium text-white hover:bg-white/[0.12] transition-colors"
+            >
+              Replay this session live →
+            </Link>
+          </div>
+
+          {/* Batch Cards */}
+          <div className="space-y-3 mb-12">
+            {story.batches.map((b) => {
+              const prevS = Number(b.previous)
+              const amtS = Number(b.amount)
+              const deltaS = b.paid ? amtS - prevS : 0
+              return (
+                <article
+                  key={b.index}
+                  className={
+                    'rounded-2xl border p-5 ' +
+                    (b.paid
+                      ? 'bg-[#0b0c10] border-white/[0.08]'
+                      : 'bg-amber-500/[0.03] border-amber-500/25')
+                  }
+                >
+                  <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <span className="font-mono text-xs font-semibold uppercase tracking-wider text-white">
+                        Batch {String(b.index).padStart(2, '0')} · {b.units} tokens
+                      </span>
+                      <span className={`badge ${b.paid ? 'badge-ok' : 'badge-warn'}`}>
+                        {b.paid ? 'Signed & ACKed' : 'Interrupted · No Signature'}
+                      </span>
+                    </div>
+                    <div className="font-mono text-sm font-semibold tf-num">
+                      <span className={b.paid ? 'text-emerald-400' : 'text-amber-400'}>
+                        {b.paid
+                          ? `${xlmFromStroops(amtS)} XLM cumulative (+${xlmFromStroops(deltaS)})`
+                          : '0.000 XLM delta · Halted'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#060709] border border-white/[0.06] px-4 py-3 font-mono text-[13.5px] leading-7 text-zinc-200 whitespace-pre-wrap break-words mb-3">
+                    {b.text}
+                  </div>
+
+                  <details className="pt-1">
+                    <summary className="cursor-pointer list-none flex items-center justify-between font-mono text-xs text-zinc-400 hover:text-white select-none py-1">
+                      <span>
+                        digest {shortHex(b.digest, 12, 8)} ·{' '}
+                        {b.paid
+                          ? 'Inspect signed ACK, Qwen2.5 token IDs & raw proof'
+                          : 'Inspect unaccepted offer & token IDs'}
+                      </span>
+                      <span className="text-zinc-500">+</span>
+                    </summary>
+                    <div className="mt-3 space-y-3">
+                      <div className="grid sm:grid-cols-2 gap-2 font-mono text-xs">
+                        <div className="p-3 rounded-lg bg-[#060709] border border-white/[0.06] break-all">
+                          <div className="text-[10px] uppercase text-zinc-500 mb-1">SHA-256 Digest</div>
+                          <div className="text-zinc-200">{b.digest}</div>
+                        </div>
+                        <div className="p-3 rounded-lg bg-[#060709] border border-white/[0.06] break-all">
+                          <div className="text-[10px] uppercase text-zinc-500 mb-1">
+                            {b.paid ? 'Ed25519 Voucher Signature' : 'Settlement Impact'}
+                          </div>
+                          <div className="text-zinc-200">
+                            {b.paid && b.signature
+                              ? shortHex(b.signature, 20, 14)
+                              : '0 stroops added · excluded from final close'}
+                          </div>
+                        </div>
+                      </div>
+                      <pre className="p-3.5 rounded-xl bg-[#060709] border border-white/[0.06] font-mono text-[11px] text-zinc-400 whitespace-pre-wrap break-words max-h-[300px] overflow-y-auto">
+                        {JSON.stringify(b.raw, null, 2)}
+                      </pre>
+                    </div>
+                  </details>
+                </article>
+              )
+            })}
+          </div>
+
+          {/* On-Chain Records Grid */}
+          <div className="grid lg:grid-cols-2 gap-4 mb-10">
+            <div id="onchain" className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] p-5 scroll-mt-20">
+              <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/[0.07]">
+                <span className="font-mono text-xs uppercase tracking-wider text-zinc-300 font-semibold">
+                  Qwen2.5 Session Contract
+                </span>
+                <span className="badge badge-ok">0.050 Paid / 0.950 Refunded</span>
+              </div>
+              <code className="block font-mono text-xs text-zinc-300 bg-[#060709] border border-white/[0.06] rounded-lg px-3 py-2 break-all mb-3">
+                {story.channel}
+              </code>
+              <div className="space-y-2">
+                {story.transactions.map((t, i) => (
                   <div
                     key={t.id}
-                    className="bg-[#12151a] border border-white/[0.08] hover:border-white/[0.15] rounded-[11px] px-3.5 py-3 transition-colors"
+                    className="p-3 rounded-xl bg-[#060709] border border-white/[0.06]"
                   >
-                    <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
-                      <span className="text-[13px] font-semibold text-zinc-100">
-                        {watchMeta[i][0]}
-                      </span>
-                      <span className="font-mono text-[11.5px] text-zinc-500">
-                        {watchMeta[i][1]}
+                    <div className="flex justify-between gap-2 flex-wrap text-xs mb-1">
+                      <span className="font-medium text-white">{storyMeta[i][0]}</span>
+                      <span className="font-mono text-zinc-500 tf-num">
+                        Ledger {t.ledger.toLocaleString()} · {xlmFromStroops(t.fee, 7)} XLM
                       </span>
                     </div>
                     <a
-                      className="block font-mono text-xs text-emerald-400 hover:text-emerald-300 hover:underline break-all"
                       href={`https://stellar.expert/explorer/testnet/tx/${t.id}`}
                       target="_blank"
                       rel="noreferrer"
+                      className="font-mono text-[11.5px] text-emerald-400 hover:underline break-all"
                     >
                       {t.id} ↗
                     </a>
@@ -757,220 +708,128 @@ export default function LandingPage() {
                 ))}
               </div>
             </div>
-          </section>
 
-          {/* 04 · Policy Exposure Analysis */}
-          <section className="mb-14 scroll-mt-20" id="policy">
-            <div className="tf-panel p-5 sm:p-6">
-              <div className="flex items-end justify-between gap-4 flex-wrap">
-                <div>
-                  <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-emerald-400 mb-1.5">
-                    04 · Exposure Analysis
-                  </div>
-                  <h2 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] text-zinc-100">
-                    What if the buyer authorized the maximum?
-                  </h2>
-                </div>
-                <span className="badge">48 Local Observations</span>
+            <div id="watch" className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] p-5 scroll-mt-20">
+              <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-white/[0.07]">
+                <span className="font-mono text-xs uppercase tracking-wider text-zinc-300 font-semibold">
+                  Offline Watcher Fixture Contract
+                </span>
+                <span className="badge">0.075 Settled / 0.925 Refunded</span>
               </div>
-
-              <p className="text-sm text-zinc-400 mt-3 max-w-[74ch] leading-relaxed">
-                Under an advance maximum fallback, authorization can remain at the full 1.000 XLM
-                cap if a stream breaks before a final signature. This recorded run authorized only
-                0.050 XLM. The harness below models a documented policy locally; it measures no
-                upstream service or actual overcharge.
-              </p>
-
-              <div className="space-y-3 my-5">
-                <div className="tf-inset p-4">
-                  <div className="flex justify-between items-baseline gap-2 flex-wrap mb-2">
-                    <span className="text-[13.5px] font-semibold text-zinc-100">
-                      Reference advance maximum fallback
-                    </span>
-                    <span className="font-mono text-[13px] font-semibold text-amber-400 tf-num">
-                      1.000 XLM exposed (100%)
-                    </span>
+              <code className="block font-mono text-xs text-zinc-300 bg-[#060709] border border-white/[0.06] rounded-lg px-3 py-2 break-all mb-3">
+                {watch.channel}
+              </code>
+              <div className="space-y-2">
+                {watch.transactions.slice(2).map((t, i) => (
+                  <div
+                    key={t.id}
+                    className="p-3 rounded-xl bg-[#060709] border border-white/[0.06]"
+                  >
+                    <div className="flex justify-between gap-2 flex-wrap text-xs mb-1">
+                      <span className="font-medium text-white">{watchMeta[i][0]}</span>
+                      <span className="font-mono text-zinc-500">{watchMeta[i][1]}</span>
+                    </div>
+                    <a
+                      href={`https://stellar.expert/explorer/testnet/tx/${t.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono text-[11.5px] text-emerald-400 hover:underline break-all"
+                    >
+                      {t.id} ↗
+                    </a>
                   </div>
-                  <div className="h-2 bg-[#171b22] rounded-full overflow-hidden">
-                    <div className="h-full w-full bg-gradient-to-r from-amber-500/60 to-amber-400" />
-                  </div>
-                </div>
-
-                <div className="tf-inset p-4">
-                  <div className="flex justify-between items-baseline gap-2 flex-wrap mb-2">
-                    <span className="text-[13.5px] font-semibold text-zinc-100">
-                      TokenFlow acknowledged batch billing (recorded run)
-                    </span>
-                    <span className="font-mono text-[13px] font-semibold text-emerald-400 tf-num">
-                      {story.payout} XLM authorized ({paidPct.toFixed(1)}%) · {story.refund} XLM
-                      never signed over
-                    </span>
-                  </div>
-                  <div className="h-2 bg-[#171b22] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-emerald-500 to-emerald-400 min-w-[10px]"
-                      style={{ width: `${paidPct.toFixed(2)}%` }}
-                    />
-                  </div>
-                </div>
+                ))}
               </div>
-
-              <div className="overflow-x-auto border border-white/[0.08] rounded-[11px] mb-3">
-                <table className="w-full border-collapse text-[13px] tf-num">
-                  <thead>
-                    <tr className="bg-[#12151a] border-b border-white/[0.08] font-mono text-[11px] uppercase tracking-wider text-zinc-500">
-                      <th className="text-left px-3 py-2.5 font-semibold">Scenario / Policy</th>
-                      <th className="text-right px-3 py-2.5 font-semibold">Runs</th>
-                      <th className="text-right px-3 py-2.5 font-semibold">Excess Auth</th>
-                      <th className="text-right px-3 py-2.5 font-semibold">Unpaid Tokens</th>
-                      <th className="text-right px-3 py-2.5 font-semibold">Median Local</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(agg).map(([key, vals]) => {
-                      const exInt = Number(vals.excess)
-                      return (
-                        <tr key={key} className="border-b border-white/[0.07] last:border-none">
-                          <td className="px-3 py-2.5 font-mono text-xs text-zinc-100">{key}</td>
-                          <td className="px-3 py-2.5 text-right font-mono text-zinc-400">
-                            {vals.n}
-                          </td>
-                          <td
-                            className={
-                              'px-3 py-2.5 text-right font-mono ' +
-                              (exInt > 0 ? 'text-amber-400' : 'text-emerald-400')
-                            }
-                          >
-                            {exInt.toLocaleString()} ({xlmFromStroops(exInt)} XLM)
-                          </td>
-                          <td
-                            className={
-                              'px-3 py-2.5 text-right font-mono ' +
-                              (vals.unpaid > 0 ? 'text-amber-400' : 'text-zinc-400')
-                            }
-                          >
-                            {vals.unpaid}
-                          </td>
-                          <td className="px-3 py-2.5 text-right font-mono text-zinc-400">
-                            {vals.medianMs.toFixed(2)} ms
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <details className="border-t border-white/[0.08] pt-2.5">
-                <summary className="cursor-pointer list-none flex items-center justify-between gap-2 font-mono text-[13px] font-medium text-emerald-400 py-1 select-none">
-                  <span>Local policy harness · 48 observations (raw aggregate JSON)</span>
-                  <span className="w-[22px] h-[22px] rounded-md bg-[#12151a] border border-white/[0.08] grid place-items-center text-zinc-400 text-sm">
-                    +
-                  </span>
-                </summary>
-                <div className="mt-3 space-y-2.5">
-                  <p className="text-xs text-zinc-500 leading-relaxed">
-                    Six repeats per policy and scenario. Median local time in milliseconds, excess
-                    authorization in stroops, unpaid delivery in tokens. Fees and inference
-                    excluded. The interruption case stops at 25 acknowledged tokens, earlier than
-                    the 50-token recording.
-                  </p>
-                  <pre className="bg-[#060708] border border-white/[0.08] rounded-[10px] p-3.5 font-mono text-[11.5px] leading-relaxed text-zinc-300 whitespace-pre-wrap break-words">
-                    {JSON.stringify(agg, null, 2)}
-                  </pre>
-                </div>
-              </details>
             </div>
-          </section>
+          </div>
 
-          {/* 05 · Offline Verification */}
-          <section className="mb-12 scroll-mt-20" id="verify">
-            <div className="tf-panel p-5 sm:p-6">
-              <div className="flex items-end justify-between gap-4 flex-wrap mb-4 pb-3.5 border-b border-white/[0.08]">
-                <div>
-                  <div className="font-mono text-[11px] font-semibold uppercase tracking-widest text-emerald-400 mb-1.5">
-                    05 · Independent Verification
-                  </div>
-                  <h2 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.03em] text-zinc-100">
-                    Reproduce the receipt offline
-                  </h2>
-                </div>
-                <span className="badge badge-ok">Node 26.14.0 · Stellar JS SDK 17.5.0</span>
-              </div>
-
-              <div className="bg-[#060708] border border-white/[0.15] rounded-[14px] overflow-hidden mb-4">
-                <div className="flex items-center justify-between gap-3 flex-wrap px-3.5 py-2.5 bg-[#12151a] border-b border-white/[0.08]">
-                  <div className="flex gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
-                    <span className="w-2.5 h-2.5 rounded-full bg-white/15" />
-                  </div>
-                  <span className="font-mono text-[11.5px] text-zinc-500">
-                    candidate root · zero wallet · offline replay
-                  </span>
-                </div>
-                <div className="px-4 py-4 font-mono text-[13.5px] text-emerald-400 break-all">
-                  <span className="text-zinc-500 select-none mr-2">$</span>
-                  (cd verify &amp;&amp; npm ci --ignore-scripts) &amp;&amp; node verify/validate.mjs
-                </div>
-              </div>
-
-              <div className="grid md:grid-cols-3 gap-3 mb-4">
-                <div className="tf-inset p-3.5">
-                  <strong className="block text-[13px] font-semibold text-zinc-100 mb-1">
-                    Dual Ed25519 Signatures
-                  </strong>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Recomputes SHA-256 content digests, token ID bindings, and Soroban channel
-                    voucher commitments.
-                  </p>
-                </div>
-                <div className="tf-inset p-3.5">
-                  <strong className="block text-[13px] font-semibold text-zinc-100 mb-1">
-                    Archived RPC Envelopes
-                  </strong>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Verifies open and close transaction hashes, source signers, and native contract
-                    transfer events.
-                  </p>
-                </div>
-                <div className="tf-inset p-3.5">
-                  <strong className="block text-[13px] font-semibold text-zinc-100 mb-1">
-                    Exact Stroop Conservation
-                  </strong>
-                  <p className="text-xs text-zinc-400 leading-relaxed">
-                    Confirms buyer refund, provider payout, zero residual escrow balance, and
-                    separate network fees.
-                  </p>
-                </div>
-              </div>
-
-              <p className="text-xs text-zinc-500 leading-relaxed">
-                Checks signed ACKs, voucher amounts, opening and closing transaction signatures,
-                archived transfers and recorded balance arithmetic. Upload records and original
-                WASM are withheld for build-path privacy. Of the story fees, {story.uploadFee} XLM
-                is the reported upload fee. An archive alone cannot establish consensus.
-              </p>
+          {/* Policy Table & Offline Scope */}
+          <div id="verify" className="rounded-2xl bg-[#0b0c10] border border-white/[0.08] p-5 sm:p-6 scroll-mt-20">
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+              <h3 className="text-base font-semibold text-white">
+                Local Policy Harness (48 Observations) &amp; Verification Scope
+              </h3>
+              <span className="font-mono text-[11px] text-zinc-400">
+                Total story fees: {story.fees} test XLM (separate from cap)
+              </span>
             </div>
-          </section>
 
-          <footer className="pt-5 border-t border-white/[0.08] flex justify-between items-center gap-3 flex-wrap font-mono text-xs text-zinc-500">
-            <span>TokenFlow · Interruption-safe metered AI inference on Stellar Soroban</span>
-            <div className="flex items-center gap-4">
-              <Link href="/dashboard" className="text-emerald-400 hover:text-emerald-300">
-                Interactive Dashboard →
+            <div className="overflow-x-auto border border-white/[0.07] rounded-xl mb-4">
+              <table className="w-full border-collapse text-xs tf-num">
+                <thead>
+                  <tr className="bg-[#060709] border-b border-white/[0.07] font-mono text-[10.5px] uppercase tracking-wider text-zinc-500">
+                    <th className="text-left px-3 py-2.5">Scenario / Policy</th>
+                    <th className="text-right px-3 py-2.5">Runs</th>
+                    <th className="text-right px-3 py-2.5">Excess Auth</th>
+                    <th className="text-right px-3 py-2.5">Unpaid Tokens</th>
+                    <th className="text-right px-3 py-2.5">Median Local</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(agg).map(([key, vals]) => {
+                    const exInt = Number(vals.excess)
+                    return (
+                      <tr key={key} className="border-b border-white/[0.05] last:border-none">
+                        <td className="px-3 py-2 font-mono text-zinc-200">{key}</td>
+                        <td className="px-3 py-2 text-right font-mono text-zinc-400">{vals.n}</td>
+                        <td
+                          className={
+                            'px-3 py-2 text-right font-mono ' +
+                            (exInt > 0 ? 'text-amber-400' : 'text-emerald-400')
+                          }
+                        >
+                          {exInt.toLocaleString()} ({xlmFromStroops(exInt)} XLM)
+                        </td>
+                        <td
+                          className={
+                            'px-3 py-2 text-right font-mono ' +
+                            (vals.unpaid > 0 ? 'text-amber-400' : 'text-zinc-400')
+                          }
+                        >
+                          {vals.unpaid}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-zinc-400">
+                          {vals.medianMs.toFixed(2)} ms
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <p className="text-xs text-zinc-500 leading-relaxed">
+              Independent verifier checks signed ACKs, voucher amounts, opening and closing
+              transaction signatures, archived transfers, and recorded balance arithmetic. Upload
+              records and original WASM are withheld for build-path privacy. Of the story fees,{' '}
+              {story.uploadFee} XLM is the reported upload fee. An archive alone cannot establish
+              consensus.
+            </p>
+          </div>
+        </section>
+
+        {/* Minimal Footer */}
+        <footer className="border-t border-white/[0.06] py-8 px-5 sm:px-6">
+          <div className="max-w-[1140px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-mono text-zinc-500">
+            <div className="flex items-center gap-2 text-zinc-300">
+              <DiamondMark className="w-4 h-4" />
+              <span>TokenFlow · Interruption-safe AI payments on Stellar Soroban</span>
+            </div>
+            <div className="flex items-center gap-5">
+              <Link href="/dashboard" className="text-white hover:text-emerald-300 transition-colors">
+                Explore Dashboard →
               </Link>
               <a
                 href="https://github.com/dadiengalfred/tokenflow"
                 target="_blank"
                 rel="noreferrer"
-                className="text-zinc-400 hover:text-zinc-200"
+                className="hover:text-zinc-200 transition-colors"
               >
-                GitHub Source ↗
+                GitHub ↗
               </a>
             </div>
-          </footer>
-        </main>
+          </div>
+        </footer>
       </div>
     </>
   )
