@@ -2,12 +2,20 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { tokenizer } from './protocol'
 
+export type ModelOption = {
+  id: 'openai' | 'nvidia' | 'qwen'
+  label: string
+  subtitle: string
+  available: boolean
+}
+
 type ProviderState = {
   time: number
   ready: boolean
   model: string
   build?: string
   fallbacks: string[]
+  models: ModelOption[]
 }
 
 let state: ProviderState | undefined
@@ -67,6 +75,7 @@ export async function provider(force = false): Promise<ProviderState> {
       ready: false,
       model: tokenizer.split('@')[0],
       fallbacks: [],
+      models: [],
     })
   }
 
@@ -81,29 +90,48 @@ export async function provider(force = false): Promise<ProviderState> {
     .pop()!
   const local = await checkLocalQwen()
 
-  const chain: string[] = []
-  if (hasOpenAI) chain.push(`OpenAI · ${openaiModel}`)
-  if (hasNvidia) chain.push(`NVIDIA · ${nvidiaModel}`)
-  if (local.ok) chain.push(tokenizer.split('@')[0])
+  const models: ModelOption[] = [
+    {
+      id: 'openai',
+      label: `OpenAI · ${openaiModel}`,
+      subtitle: 'Primary · Cloud fast stream',
+      available: hasOpenAI,
+    },
+    {
+      id: 'nvidia',
+      label: `NVIDIA · ${nvidiaModel}`,
+      subtitle: 'Fallback 1 · Cloud Ultra 550B',
+      available: hasNvidia,
+    },
+    {
+      id: 'qwen',
+      label: tokenizer.split('@')[0],
+      subtitle: 'Fallback 2 · Local CPU pinned GGUF',
+      available: local.ok,
+    },
+  ]
 
-  if (chain.length > 0) {
-    const [primary, ...fallbacks] = chain
+  const available = models.filter((m) => m.available)
+
+  if (available.length > 0) {
+    const [primary, ...rest] = available
     const buildLabel =
       hasOpenAI
-        ? fallbacks.length
-          ? `OpenAI + ${fallbacks.length} fallback${fallbacks.length > 1 ? 's' : ''}`
+        ? rest.length
+          ? `OpenAI + ${rest.length} fallback${rest.length > 1 ? 's' : ''}`
           : 'OpenAI API'
         : hasNvidia
-          ? fallbacks.length
+          ? rest.length
             ? 'NVIDIA + local fallback'
             : 'NVIDIA NIM'
           : local.build
     return (state = {
       time: Date.now(),
       ready: true,
-      model: primary,
+      model: primary.label,
       build: buildLabel,
-      fallbacks,
+      fallbacks: rest.map((m) => m.label),
+      models,
     })
   }
 
@@ -112,5 +140,6 @@ export async function provider(force = false): Promise<ProviderState> {
     ready: false,
     model: tokenizer.split('@')[0],
     fallbacks: [],
+    models,
   })
 }

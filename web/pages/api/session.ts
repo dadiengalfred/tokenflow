@@ -140,7 +140,7 @@ export default async function handler(
   }
 
   if (req.method === 'POST') {
-    const { action, prompt, mode, budget, sessionId } = req.body ?? {}
+    const { action, prompt, mode, budget, sessionId, preferredProvider } = req.body ?? {}
 
     if (action === 'stop' && s.running) {
       write(base + s.id + '/cancel')
@@ -175,11 +175,23 @@ export default async function handler(
           Number(budget) <= 0
         )
           return res.status(400).end()
-        if (!(await provider(true)).ready) return res.status(503).end()
+        const chosen =
+          typeof preferredProvider === 'string' &&
+          ['auto', 'openai', 'nvidia', 'qwen'].includes(preferredProvider)
+            ? preferredProvider
+            : 'auto'
+        const pInfo = await provider(true)
+        if (!pInfo.ready) return res.status(503).end()
+        if (
+          chosen !== 'auto' &&
+          !pInfo.models.some((m) => m.id === chosen && m.available)
+        )
+          return res.status(503).end()
         if (current().id !== s.id) return res.status(409).end()
         s = {
           id: randomUUID(),
           mode,
+          provider: chosen,
           budget,
           prompt,
           limit: Math.round(Number(budget) * Number(deposit / unitPrice)),

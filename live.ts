@@ -124,7 +124,12 @@ async function run() {
     readFileSync('channel.sha256', 'utf8').split(' ')[0],
   )
   const real = ['qwen','story', 'cut'].includes(mode)
-  const useCloud = real && process.env.TF_LOCAL === '1' && getCloudProviders().length > 0
+  const preferredProvider = process.env.TF_PROVIDER || 'auto'
+  const useCloud =
+    real &&
+    process.env.TF_LOCAL === '1' &&
+    preferredProvider !== 'qwen' &&
+    getCloudProviders(preferredProvider).length > 0
   if (real && !useCloud && !get('funded')) await preflight()
   const prompt = get('prompt') ?? process.env.TF_PROMPT ?? defaultPrompt
   if (!get('prompt')) put('prompt', prompt)
@@ -231,7 +236,7 @@ async function run() {
   let activeModelHash = model
   let activeTokenizer = tokenizer
   if (useCloud) {
-    cloudStream = await connectCloudStream(prompt, limit)
+    cloudStream = await connectCloudStream(prompt, limit, undefined, preferredProvider)
     if (cloudStream) {
       activeModelHash = cloudStream.provider.modelHash
       activeTokenizer = cloudStream.provider.descriptor

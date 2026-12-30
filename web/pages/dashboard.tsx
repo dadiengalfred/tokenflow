@@ -151,6 +151,36 @@ function statusBadgeTone(status: string, hasReceipt: boolean) {
   return ''
 }
 
+type ProviderChoice = 'auto' | 'openai' | 'nvidia' | 'qwen'
+
+type ModelOption = {
+  id: 'openai' | 'nvidia' | 'qwen'
+  label: string
+  subtitle: string
+  available: boolean
+}
+
+const DEFAULT_MODELS: ModelOption[] = [
+  {
+    id: 'openai',
+    label: 'OpenAI · gpt-4.1-mini',
+    subtitle: 'Primary · Cloud fast stream',
+    available: true,
+  },
+  {
+    id: 'nvidia',
+    label: 'NVIDIA · nemotron-3-ultra-550b-a55b',
+    subtitle: 'Fallback 1 · Cloud Ultra 550B',
+    available: true,
+  },
+  {
+    id: 'qwen',
+    label: 'Qwen2.5-0.5B-Instruct-GGUF/Q4_K_M',
+    subtitle: 'Fallback 2 · Local CPU pinned GGUF',
+    available: true,
+  },
+]
+
 export default function DashboardPage() {
   const router = useRouter()
   const [envMode, setEnvMode] = useState<'detecting' | 'local' | 'hosted'>('detecting')
@@ -161,6 +191,9 @@ export default function DashboardPage() {
   const [budget, setBudget] = useState('1.000')
   const [busy, setBusy] = useState(false)
   const [selectedRunKey, setSelectedRunKey] = useState<keyof typeof recorded.runs>('story')
+  const [selectedProvider, setSelectedProvider] = useState<ProviderChoice>('auto')
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
+  const modelMenuRef = useRef<HTMLDivElement>(null)
 
   const posting = useRef(false)
   const sequence = useRef(0)
@@ -248,7 +281,12 @@ export default function DashboardPage() {
   const callLocal = useCallback(
     async (
       action?: string,
-      opts?: { prompt?: string; budget?: string; sessionId?: string },
+      opts?: {
+        prompt?: string
+        budget?: string
+        sessionId?: string
+        preferredProvider?: ProviderChoice
+      },
     ) => {
       if (posting.current) return
       const seq = ++sequence.current
@@ -270,6 +308,7 @@ export default function DashboardPage() {
                 mode: 'qwen',
                 budget: opts?.budget ?? '',
                 sessionId: opts?.sessionId,
+                preferredProvider: opts?.preferredProvider,
               })
             : undefined,
         })
@@ -358,6 +397,24 @@ export default function DashboardPage() {
   }, [envMode, s.id, s.budget])
 
   useEffect(() => () => clearReplayTimers(), [clearReplayTimers])
+
+  useEffect(() => {
+    if (!modelMenuOpen) return
+    const onDown = (e: MouseEvent) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false)
+      }
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModelMenuOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [modelMenuOpen])
 
   // Hosted interactive replay engine (plays back real verified testnet batches)
   const startHostedReplay = useCallback(
@@ -548,9 +605,22 @@ export default function DashboardPage() {
       : []
 
   const hasConversation = Boolean(s.id)
+  const modelList: ModelOption[] =
+    Array.isArray(info?.models) && info.models.length > 0
+      ? info.models
+      : DEFAULT_MODELS
+  const selectedModelMeta =
+    selectedProvider === 'auto'
+      ? null
+      : modelList.find((m) => m.id === selectedProvider) ?? null
+  const selectorLabel = isHosted
+    ? recorded.runs[selectedRunKey].model
+    : selectedProvider === 'auto'
+      ? `Auto · ${info?.model || 'OpenAI · gpt-4.1-mini'}`
+      : selectedModelMeta?.label || info?.model || 'OpenAI · gpt-4.1-mini'
   const modelDisplay = isHosted
     ? recorded.runs[selectedRunKey].model
-    : s.model || info?.model || 'OpenAI · gpt-4.1-mini'
+    : s.model || selectedModelMeta?.label || info?.model || 'OpenAI · gpt-4.1-mini'
 
   const handleAction = () => {
     if (isHosted) {
@@ -559,7 +629,7 @@ export default function DashboardPage() {
       return
     }
     const action = s.running ? 'stop' : locked ? 'resume' : 'start'
-    callLocal(action, { prompt, budget })
+    callLocal(action, { prompt, budget, preferredProvider: selectedProvider })
   }
 
   const handleNewChat = useCallback(() => {
@@ -735,20 +805,149 @@ export default function DashboardPage() {
       <div className="flex-1 min-w-0 p-2 sm:p-2.5 lg:h-full flex">
         <div className="tf-canvas rounded-[20px] w-full flex flex-col min-h-[600px] lg:min-h-0 lg:h-full overflow-hidden">
           {/* Canvas Top Bar */}
-          <header className="flex items-center justify-between gap-3 px-4 sm:px-5 h-13 py-2.5 border-b border-white/[0.06] flex-none">
+          <header className="flex items-center justify-between gap-3 px-4 sm:px-5 h-13 py-2.5 border-b border-white/[0.06] flex-none relative z-20">
             <div className="flex items-center gap-2 min-w-0">
-              <span
-                title={modelDisplay}
-                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.1] text-xs text-zinc-200 min-w-0 max-w-[230px] sm:max-w-[300px]"
-              >
-                <span
+              {/* Interactive 3-Model Switcher Pill (local) / Display Pill (hosted) */}
+              <div ref={modelMenuRef} className="relative min-w-0">
+                <div
+                  role="button"
+                  tabIndex={isHosted || locked ? -1 : 0}
+                  aria-haspopup="listbox"
+                  aria-expanded={modelMenuOpen}
+                  title={selectorLabel}
+                  onClick={() => {
+                    if (!isHosted && !locked) setModelMenuOpen((v) => !v)
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && !isHosted && !locked) {
+                      e.preventDefault()
+                      setModelMenuOpen((v) => !v)
+                    }
+                  }}
                   className={
-                    'w-1.5 h-1.5 rounded-full flex-none ' +
-                    (info?.ready ? 'bg-emerald-400' : 'bg-amber-400')
+                    'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.11] text-xs text-zinc-200 min-w-0 max-w-[240px] sm:max-w-[320px] select-none transition-colors ' +
+                    (!isHosted && !locked
+                      ? 'hover:bg-white/[0.1] hover:border-white/[0.22] cursor-pointer'
+                      : 'opacity-90')
                   }
-                />
-                <span className="truncate font-mono text-[11px]">{modelDisplay}</span>
-              </span>
+                >
+                  <span
+                    className={
+                      'w-1.5 h-1.5 rounded-full flex-none ' +
+                      (info?.ready ? 'bg-emerald-400' : 'bg-amber-400')
+                    }
+                  />
+                  <span className="truncate font-mono text-[11px]">{selectorLabel}</span>
+                  {!isHosted ? (
+                    <svg
+                      width="11"
+                      height="11"
+                      viewBox="0 0 12 12"
+                      fill="none"
+                      className={
+                        'flex-none text-zinc-400 transition-transform ' +
+                        (modelMenuOpen ? 'rotate-180' : '')
+                      }
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M3 4.5L6 7.5L9 4.5"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  ) : null}
+                </div>
+
+                {modelMenuOpen && !isHosted ? (
+                  <div
+                    role="listbox"
+                    aria-label="Select inference model"
+                    className="absolute left-0 mt-2 w-[300px] rounded-2xl bg-[#0c0e13] border border-white/[0.14] shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 z-40"
+                  >
+                    <div className="px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
+                      Inference Model
+                    </div>
+
+                    {/* Auto Failover Option */}
+                    <div
+                      role="option"
+                      aria-selected={selectedProvider === 'auto'}
+                      onClick={() => {
+                        setSelectedProvider('auto')
+                        setModelMenuOpen(false)
+                      }}
+                      className={
+                        'px-2.5 py-2 rounded-xl cursor-pointer transition-colors flex items-start justify-between gap-2 ' +
+                        (selectedProvider === 'auto'
+                          ? 'bg-white/[0.1] text-white'
+                          : 'text-zinc-300 hover:bg-white/[0.05]')
+                      }
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium flex items-center gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                          <span>Auto (Recommended)</span>
+                        </div>
+                        <div className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
+                          OpenAI → Nemotron 3 → Qwen2.5
+                        </div>
+                      </div>
+                      {selectedProvider === 'auto' ? (
+                        <span className="text-xs text-white font-mono">✓</span>
+                      ) : null}
+                    </div>
+
+                    <div className="my-1 border-t border-white/[0.06]" />
+
+                    {modelList.map((m) => {
+                      const active = selectedProvider === m.id
+                      return (
+                        <div
+                          key={m.id}
+                          role="option"
+                          aria-selected={active}
+                          aria-disabled={!m.available}
+                          onClick={() => {
+                            if (!m.available) return
+                            setSelectedProvider(m.id)
+                            setModelMenuOpen(false)
+                          }}
+                          className={
+                            'px-2.5 py-2 rounded-xl transition-colors flex items-start justify-between gap-2 ' +
+                            (!m.available
+                              ? 'opacity-45 cursor-not-allowed text-zinc-500'
+                              : active
+                                ? 'bg-white/[0.1] text-white cursor-pointer'
+                                : 'text-zinc-300 hover:bg-white/[0.05] cursor-pointer')
+                          }
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={
+                                  'w-1.5 h-1.5 rounded-full flex-none ' +
+                                  (m.available ? 'bg-emerald-400' : 'bg-zinc-600')
+                                }
+                              />
+                              <span className="truncate font-mono text-[11.5px]">{m.label}</span>
+                            </div>
+                            <div className="text-[10.5px] text-zinc-500 mt-0.5 pl-3 truncate">
+                              {m.available ? m.subtitle : 'Unavailable'}
+                            </div>
+                          </div>
+                          {active ? (
+                            <span className="text-xs text-white font-mono flex-none">✓</span>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : null}
+              </div>
+
               <span role="status" className={`badge ${badgeTone}`}>
                 {status}
               </span>

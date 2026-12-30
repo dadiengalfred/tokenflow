@@ -26,6 +26,7 @@ export default async function handler(
     currency: 'test XLM',
     model: model.model,
     fallbacks: model.fallbacks,
+    models: model.models,
     ready: model.ready,
     build: model.build,
     deposit: money(deposit),

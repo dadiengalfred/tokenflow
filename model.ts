@@ -60,19 +60,20 @@ function envVar(name: string, fileEnv: Record<string, string>) {
   return process.env[name] || fileEnv[name] || ''
 }
 
-export function getCloudProviders(): CloudProviderConfig[] {
-  if (process.env.TF_NO_MODEL === '1') return []
+export function getCloudProviders(preferred = 'auto'): CloudProviderConfig[] {
+  if (process.env.TF_NO_MODEL === '1' || preferred === 'qwen') return []
   const fileEnv = readEnvFile()
   const list: CloudProviderConfig[] = []
 
   const openaiKey = envVar('OPENAI_API_KEY', fileEnv)
+  let openaiCfg: CloudProviderConfig | null = null
   if (openaiKey) {
     const modelName = envVar('OPENAI_MODEL', fileEnv) || 'gpt-4.1-mini'
     const baseUrl = (
       envVar('OPENAI_BASE_URL', fileEnv) || 'https://api.openai.com/v1'
     ).replace(/\/+$/, '')
     const descriptor = `cloud:openai:${modelName}`
-    list.push({
+    openaiCfg = {
       id: 'openai',
       label: `OpenAI · ${modelName}`,
       baseUrl,
@@ -80,10 +81,11 @@ export function getCloudProviders(): CloudProviderConfig[] {
       modelName,
       descriptor,
       modelHash: sha(descriptor),
-    })
+    }
   }
 
   const nvidiaKey = envVar('NVIDIA_API_KEY', fileEnv)
+  let nvidiaCfg: CloudProviderConfig | null = null
   if (nvidiaKey) {
     const modelName =
       envVar('NVIDIA_MODEL', fileEnv) || 'nvidia/nemotron-3-ultra-550b-a55b'
@@ -92,7 +94,7 @@ export function getCloudProviders(): CloudProviderConfig[] {
       'https://integrate.api.nvidia.com/v1'
     ).replace(/\/+$/, '')
     const descriptor = `cloud:nvidia:${modelName}`
-    list.push({
+    nvidiaCfg = {
       id: 'nvidia',
       label: `NVIDIA · ${modelName.split('/').pop()}`,
       baseUrl,
@@ -100,7 +102,15 @@ export function getCloudProviders(): CloudProviderConfig[] {
       modelName,
       descriptor,
       modelHash: sha(descriptor),
-    })
+    }
+  }
+
+  if (preferred === 'nvidia') {
+    if (nvidiaCfg) list.push(nvidiaCfg)
+    if (openaiCfg) list.push(openaiCfg)
+  } else {
+    if (openaiCfg) list.push(openaiCfg)
+    if (nvidiaCfg) list.push(nvidiaCfg)
   }
 
   return list
@@ -264,8 +274,9 @@ export async function connectCloudStream(
   prompt: string,
   limit: number,
   signal?: AbortSignal,
+  preferred = 'auto',
 ): Promise<CloudStreamSession | null> {
-  const providers = getCloudProviders()
+  const providers = getCloudProviders(preferred)
   for (const cfg of providers) {
     try {
       const session = await openProviderSSE(cfg, prompt, limit, signal)

@@ -48,6 +48,7 @@ const worker = spawn(process.execPath, ['live.ts', s.mode, id], {
     TF_LOCAL: '1',
     TF_LIMIT: String(s.limit),
     TF_PROMPT: s.prompt,
+    TF_PROVIDER: String(s.provider || 'auto'),
   },
   stdio: ['ignore', 'pipe', 'ignore'],
 })
