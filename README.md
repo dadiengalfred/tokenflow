@@ -47,51 +47,18 @@ TokenFlow uses Stellar’s experimental one-way channel for escrow and settlemen
 
 ```mermaid
 flowchart TD
-    subgraph UI["User & Operator Surfaces"]
-        B["Browser UI (/ Landing & /dashboard 3-Pane Workspace)"]
-        CLI["Live CLI (live.ts)"]
-    end
-
-    subgraph Web["Local Supervised Web Tier (127.0.0.1:3064)"]
-        API["Next.js API (/api/info, /api/session)<br/>HttpOnly SameSite Cookie + Host/Origin Guard"]
-        DEL["Browser Display Approval (web/lib/delivery.ts)<br/>Single-Offer UUID Ticket · 450ms Review · 20s Timeout"]
-        SUP["Detached Supervisor (supervisor.ts)<br/>Exclusive SQLite Lock + Coalesced 50ms View Snapshots"]
-    end
-
-    subgraph Core["TokenFlow Metering & Payment Core"]
-        ORCH["Session Orchestrator (live.ts)<br/>Idempotent XDR Journal (journal.ts) + Vault (vault.ts)"]
-        GW["Merchant HTTP Gateway (api.ts + meter.ts)<br/>SQLite WAL · synchronous=FULL · CAS Transitions"]
-        ISO["Isolated Verifier Subprocess (boundary.ts + verifier.ts)<br/>Node --permission FS Allowlist · Empty Env · Public Inputs Only"]
-        CL["Buyer Commitment Client (meter.ts)<br/>Monotonic Local SQLite + Dual Ed25519 Signer"]
-    end
-
-    subgraph Inf["Multi-Provider Inference Layer (model.ts)"]
-        NV["NVIDIA NIM Cloud<br/>nemotron-3-ultra-550b-a55b<br/>Logprobs Byte-Array Metering"]
-        QW["Local CPU<br/>Qwen2.5-0.5B-Instruct GGUF<br/>Pinned Token IDs + /detokenize"]
-    end
-
-    subgraph Chain["Stellar Testnet"]
-        SOR["Soroban One-Way Payment Channel<br/>channel.wasm (Pinned Upstream Revision)"]
-        RPC["Stellar RPC / Explorer<br/>Contract Storage & Native Transfer Events"]
-        W["Per-session fixture watcher (watch.ts)<br/>Durable Voucher Settle Before Deadline"]
-    end
-
-    B <-->|"Adaptive Poll / Display Ticket"| API
-    API --> DEL
-    API -->|"Spawn Detached"| SUP
-    SUP --> ORCH
-    CLI --> ORCH
-
-    ORCH -->|"1. Open / Close / Refund"| SOR
-    ORCH -->|"2. Stream Batches"| GW
-    GW <-->|"Read bounded output from stream"| NV
-    GW <-->|"Fallback"| QW
-    GW <-->|"402 Challenge + ACK"| CL
-    GW <-->|"IPC Verify"| ISO
-    CL -.->|"Await Display Approval"| DEL
-
-    SOR <--> RPC
-    W -->|"Poll CloseEffectiveAtLedger & Settle"| SOR
+    Browser["Dashboard"] <-->|Session and approval| API["Local Next.js API"]
+    API --> Supervisor["Session supervisor"]
+    Supervisor --> Worker["Payment worker"]
+    CLI["Live CLI"] --> Worker
+    Worker <-->|Output| Model["Qwen or NVIDIA"]
+    Worker --> Client["Buyer signer"]
+    Client <-->|Offer and signed ACK| Gateway["Merchant gateway"]
+    Gateway --> Verifier["Isolated verifier"]
+    Gateway --> Meter["SQLite meter"]
+    Worker --> Journal["Transaction journal"]
+    Journal -->|Open, close, refund| Channel["Stellar testnet channel"]
+    Watcher["Fixture watcher"] -.->|Settle before deadline| Channel
 ```
 
 ### Component Ownership Boundary
@@ -387,7 +354,7 @@ stateDiagram-v2
 Every Soroban transaction envelope is signed and persisted **before broadcast**, latching settlement intent (`close` vs `close_start`) so crashes or network timeouts never replace an uncertain transaction with a conflicting envelope:
 
 ```mermaid
-flowchart LR
+flowchart TD
     P["Prepare & Sign Tx<br/>Compute Hash H"] --> S["Persist XDR in Vault<br/>Mark UNKNOWN"]
     S --> Q["getTransaction(H)"]
     Q -->|"SUCCESS"| OK["Mark SUCCESS<br/>Extract Fee & Ledger"]
@@ -420,10 +387,12 @@ xychart-beta
 
 ### Median local metering time
 
+Each pair shows batch billing (B) followed by advance authorization (A). End means completion, Stop means interruption after 25 tokens, Held means the second ACK was withheld, and Retry means the database was reopened.
+
 ```mermaid
 xychart-beta
     title "Median Local SQLite WAL + Ed25519 Latency (ms)"
-    x-axis ["complete/batch", "complete/adv", "interrupt/batch", "interrupt/adv", "unpaid/batch", "unpaid/adv", "restart/batch", "restart/adv"]
+    x-axis ["End B", "End A", "Stop B", "Stop A", "Held B", "Held A", "Retry B", "Retry A"]
     y-axis "Median Latency (ms)" 0 --> 25
     bar [15.27, 10.88, 4.45, 5.34, 4.49, 5.36, 21.88, 14.77]
 ```
