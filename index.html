@@ -459,6 +459,7 @@ td.col-warn{color:var(--warn-hi)}
       <span class="net-pill"><span class="dot"></span>Stellar Testnet · Protocol 30</span>
     </div>
     <nav class="top-nav" aria-label="Sections">
+      <a href="#problem">Problem &amp; Solution</a>
       <a href="#ack">ACK Chain</a>
       <a href="#onchain">On-Chain</a>
       <a href="#watch">Watcher</a>
@@ -528,6 +529,49 @@ td.col-warn{color:var(--warn-hi)}
         <strong>0.0318301 test XLM</strong>
       </div>
     </aside>
+  </section>
+
+  <section class="sec" id="problem">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">00 · Why TokenFlow Exists</div>
+        <h2>The streaming payment mismatch — and how we bound it</h2>
+      </div>
+      <p class="sec-sub">Built for autonomous agents and AI inference APIs where streams can drop, stall, or be canceled mid-response.</p>
+    </div>
+    <div class="grid-2">
+      <div class="panel" style="border-color:var(--warn-border);background:linear-gradient(180deg,rgba(245,158,11,.045),var(--surface-1) 42%)">
+        <div class="panel-head">
+          <span class="panel-title" style="color:var(--warn-hi)">The Problem</span>
+          <span class="status-chip chip-warn">Unbounded Exposure</span>
+        </div>
+        <h3 style="font-size:19px;font-weight:650;letter-spacing:-.025em;margin:16px 0 8px;color:var(--ink)">Prepay risks overpaying. Postpay risks unpaid compute.</h3>
+        <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:14px">AI inference streams break on disconnects, cancels, or crashes. Existing payment models force one side to absorb the entire failure:</p>
+        <div class="tx-list">
+          <div class="tx-row" style="border-left:2px solid var(--warn)">
+            <div class="tx-label" style="color:var(--warn-hi);font-size:12px;font-family:var(--mono);text-transform:uppercase;margin-bottom:4px">Advance Max Authorization</div>
+            <p style="font-size:12.5px;color:var(--ink-2)">Buyer signs the full 1.000 XLM cap up front. If the stream stops after 50 tokens, a maximum fallback can exceed acknowledged usage by 95%.</p>
+          </div>
+          <div class="tx-row" style="border-left:2px solid rgba(245,158,11,.5)">
+            <div class="tx-label" style="font-size:12px;font-family:var(--mono);text-transform:uppercase;margin-bottom:4px">Pay-After-Completion</div>
+            <p style="font-size:12.5px;color:var(--ink-2)">Waiting until end-of-stream leaves the provider generating an entire response with zero cryptographic claim if the client disappears.</p>
+          </div>
+        </div>
+      </div>
+      <div class="panel" style="border-color:var(--accent-border);background:linear-gradient(180deg,rgba(16,185,129,.05),var(--surface-1) 42%)">
+        <div class="panel-head">
+          <span class="panel-title" style="color:var(--accent-hi)">The Solution</span>
+          <span class="status-chip chip-ok">Bounded Batch ACKs</span>
+        </div>
+        <h3 style="font-size:19px;font-weight:650;letter-spacing:-.025em;margin:16px 0 8px;color:var(--ink)">Verify every 25 tokens. Settle cumulative vouchers on Stellar.</h3>
+        <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:14px">TokenFlow meters inference in small verified batches over a Soroban one-way payment channel without per-token on-chain transactions:</p>
+        <div class="tx-list">
+          <div class="tx-row"><div class="tx-label">01 · Single Soroban Escrow Deposit</div><p style="font-size:12.5px;color:var(--ink-2);margin-top:3px">Buyer escrows 1.000 XLM once with a strict spend cap. All batch increments run off-chain via signed cumulative vouchers.</p></div>
+          <div class="tx-row"><div class="tx-label">02 · Cryptographic Batch Verification</div><p style="font-size:12.5px;color:var(--ink-2);margin-top:3px">Provider offers &le; 25 tokens at a time. Client verifies token IDs and SHA-256 text digest before signing the next cumulative increment (0.025 &rarr; 0.050 XLM).</p></div>
+          <div class="tx-row"><div class="tx-label">03 · Interruption-Safe Close &amp; Refund</div><p style="font-size:12.5px;color:var(--ink-2);margin-top:3px">Stop anytime: the channel settles the highest valid ACK on chain (0.050 XLM paid, 0.950 XLM refunded). Provider risks at most one unpaid batch.</p></div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="sec" id="ack">
