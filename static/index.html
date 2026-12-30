@@ -465,7 +465,7 @@ td.col-warn{color:var(--warn-hi)}
       <a href="#watch">Watcher</a>
       <a href="#policy">Policy</a>
       <a href="#verify">Verify</a>
-      <a class="nav-dash" href="http://127.0.0.1:3064/">Live Dashboard ↗</a>
+      <a class="nav-dash" href="http://127.0.0.1:3064/dashboard">Live Dashboard ↗</a>
     </nav>
   </div>
 </header>
@@ -473,20 +473,21 @@ td.col-warn{color:var(--warn-hi)}
 <main class="wrap">
   <section class="hero">
     <div class="hero-copy">
-      <div class="eyebrow"><span class="dot"></span>Recorded Replay · Run 44363a3e</div>
-      <h1>68 tokens generated.<span class="line-accent"><em>50</em> paid for.</span></h1>
-      <p class="lead">Real Qwen2.5-0.5B-Instruct-GGUF/Q4_K_M inference settled over a Soroban one-way payment channel, interrupted mid-stream before the third acknowledgment. Zero wallet required; nothing executes or signs in this page.</p>
+      <div class="eyebrow"><span class="dot"></span>Built on Stellar · Designed for the Agentic Economy</div>
+      <h1>Pay for the output.<span class="line-accent">Not the <em>interruption.</em></span></h1>
+      <p style="font-size:15.5px;font-weight:500;color:var(--ink);margin-bottom:10px;max-width:54ch">Pay for the intelligence you receive, not the output you never get.</p>
+      <p class="lead">AI streams can fail, connections can drop, and requests can be interrupted. TokenFlow introduces interruption-safe, usage-based payments on Stellar, where AI agents and inference providers settle payments in verified, acknowledged batches rather than relying on maximum upfront authorization. When a stream stops, only acknowledged output is eligible for payment, and unused funds are returned to the buyer.</p>
       <div class="cta-row">
-        <a class="btn-primary" href="http://127.0.0.1:3064/">Launch Live Dashboard ↗</a>
-        <a class="btn-ghost" href="#ack">Inspect signed ACKs ↓</a>
+        <a class="btn-primary" href="http://127.0.0.1:3064/dashboard">Explore TokenFlow ↗</a>
+        <a class="btn-ghost" href="#ack">View Testnet Proof ↓</a>
         <a class="btn-ghost" href="https://stellar.expert/explorer/testnet/tx/999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27" rel="noreferrer">Verify close tx ↗</a>
       </div>
-      <p class="hero-note">2 signed batches × 25 tokens × 0.001 XLM. Generated tokens do not establish delivery: the buyer pays strictly for acknowledged batches, while the provider bounds unpaid exposure to at most one unacknowledged offer.</p>
+      <p class="hero-note">Recorded Qwen2.5-0.5B-Instruct-GGUF/Q4_K_M session (44363a3e): 68 tokens generated, 50 acknowledged across 2 signed batches × 25 tokens × 0.001 XLM. Provider risks at most one unpaid offered batch.</p>
     </div>
 
     <aside class="panel panel-glow" aria-label="Settlement summary">
       <div class="panel-head">
-        <span class="panel-title">Channel Settlement</span>
+        <span class="panel-title">Live Testnet Proof · 68 Gen / 50 Paid</span>
         <span class="status-chip chip-ok"><span class="dot"></span>Confirmed · Ledger 6,506,652</span>
       </div>
 
@@ -545,8 +546,8 @@ td.col-warn{color:var(--warn-hi)}
           <span class="panel-title" style="color:var(--warn-hi)">The Problem</span>
           <span class="status-chip chip-warn">Unbounded Exposure</span>
         </div>
-        <h3 style="font-size:19px;font-weight:650;letter-spacing:-.025em;margin:16px 0 8px;color:var(--ink)">Prepay risks overpaying. Postpay risks unpaid compute.</h3>
-        <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:14px">AI inference streams break on disconnects, cancels, or crashes. Existing payment models force one side to absorb the entire failure:</p>
+        <h3 style="font-size:19px;font-weight:650;letter-spacing:-.025em;margin:16px 0 8px;color:var(--ink)">Interrupted AI streams break both prepay and postpay.</h3>
+        <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:14px">Interrupted AI streams can leave buyers paying for unacknowledged output and providers exposed to unpaid work:</p>
         <div class="tx-list">
           <div class="tx-row" style="border-left:2px solid var(--warn)">
             <div class="tx-label" style="color:var(--warn-hi);font-size:12px;font-family:var(--mono);text-transform:uppercase;margin-bottom:4px">Advance Max Authorization</div>
@@ -563,8 +564,8 @@ td.col-warn{color:var(--warn-hi)}
           <span class="panel-title" style="color:var(--accent-hi)">The Solution</span>
           <span class="status-chip chip-ok">Bounded Batch ACKs</span>
         </div>
-        <h3 style="font-size:19px;font-weight:650;letter-spacing:-.025em;margin:16px 0 8px;color:var(--ink)">Verify every 25 tokens. Settle cumulative vouchers on Stellar.</h3>
-        <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:14px">TokenFlow meters inference in small verified batches over a Soroban one-way payment channel without per-token on-chain transactions:</p>
+        <h3 style="font-size:19px;font-weight:650;letter-spacing:-.025em;margin:16px 0 8px;color:var(--ink)">Intelligent payments that stop when inference stops.</h3>
+        <p style="font-size:13.5px;color:var(--ink-2);margin-bottom:14px">TokenFlow introduces a new approach to AI micropayments using Stellar payment channels. Instead of authorizing the maximum cost of a request upfront, users authorize payments incrementally as they acknowledge batches of generated output. Each acknowledgment creates a verifiable payment commitment, allowing the provider to settle earned funds while the buyer recovers the unused deposit.</p>
         <div class="tx-list">
           <div class="tx-row"><div class="tx-label">01 · Single Soroban Escrow Deposit</div><p style="font-size:12.5px;color:var(--ink-2);margin-top:3px">Buyer escrows 1.000 XLM once with a strict spend cap. All batch increments run off-chain via signed cumulative vouchers.</p></div>
           <div class="tx-row"><div class="tx-label">02 · Cryptographic Batch Verification</div><p style="font-size:12.5px;color:var(--ink-2);margin-top:3px">Provider offers &le; 25 tokens at a time. Client verifies token IDs and SHA-256 text digest before signing the next cumulative increment (0.025 &rarr; 0.050 XLM).</p></div>

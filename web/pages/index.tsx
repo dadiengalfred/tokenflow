@@ -131,25 +131,32 @@ export default function LandingPage() {
         </header>
 
         <main className="max-w-[1160px] w-full mx-auto px-5 sm:px-6 pt-10 pb-20 flex-1">
-          {/* Asymmetric Executive Hero */}
-          <section className="grid lg:grid-cols-[1.12fr_0.98fr] gap-7 items-stretch mb-14">
+          {/* Asymmetric Executive Hero — Problem & Thesis + Live Testnet Proof */}
+          <section className="grid lg:grid-cols-[1.14fr_0.96fr] gap-7 items-stretch mb-14">
             <div className="flex flex-col justify-center py-2">
               <div className="inline-flex items-center gap-2 self-start font-mono text-[11px] uppercase tracking-widest text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-full mb-5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,.75)]" />
-                Recorded Replay · Run {story.id.slice(0, 8)}
+                Built on Stellar · Designed for the Agentic Economy
               </div>
 
-              <h1 className="text-[40px] sm:text-[54px] font-semibold leading-[1.04] tracking-[-0.042em] text-zinc-100 mb-4">
-                {story.generated} tokens generated.
+              <h1 className="text-[38px] sm:text-[52px] font-semibold leading-[1.04] tracking-[-0.04em] text-zinc-100 mb-4">
+                Pay for the output.
                 <span className="block text-zinc-400">
-                  <em className="not-italic text-emerald-400">{story.acknowledged}</em> paid for.
+                  Not the <em className="not-italic text-emerald-400">interruption.</em>
                 </span>
               </h1>
 
-              <p className="text-[15.5px] leading-relaxed text-zinc-400 max-w-[52ch] mb-6">
-                Real {story.model} inference settled over a Soroban one-way payment channel,
-                interrupted mid-stream before the third acknowledgment. Inspect the verified
-                testnet proofs below or replay every session live in the interactive dashboard.
+              <p className="text-[15px] leading-relaxed text-zinc-300 max-w-[56ch] mb-3.5 font-medium">
+                Pay for the intelligence you receive, not the output you never get.
+              </p>
+
+              <p className="text-[14.5px] leading-relaxed text-zinc-400 max-w-[56ch] mb-6">
+                AI streams can fail, connections can drop, and requests can be interrupted.
+                TokenFlow introduces interruption-safe, usage-based payments on Stellar, where AI
+                agents and inference providers settle payments in verified, acknowledged batches
+                rather than relying on maximum upfront authorization. When a stream stops, only
+                acknowledged output is eligible for payment, and unused funds are returned to the
+                buyer — creating a transparent and predictable experience for both sides.
               </p>
 
               <div className="flex flex-wrap items-center gap-2.5 mb-5">
@@ -157,13 +164,13 @@ export default function LandingPage() {
                   href="/dashboard"
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-[10px] text-[13.5px] font-semibold tracking-tight text-[#03150e] bg-emerald-400 hover:bg-emerald-300 shadow-[0_0_0_1px_rgba(52,211,153,.45),0_12px_30px_-8px_rgba(16,185,129,.45)] transition-colors"
                 >
-                  Launch Interactive Dashboard →
+                  Explore TokenFlow →
                 </Link>
                 <a
                   href="#ack"
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-[10px] text-[13.5px] font-medium text-zinc-100 bg-[#12151a] border border-white/[0.15] hover:bg-[#171b22] transition-colors"
                 >
-                  Inspect signed ACKs ↓
+                  View Testnet Proof ↓
                 </a>
                 <a
                   href={`https://stellar.expert/explorer/testnet/tx/${closeTx.id}`}
@@ -175,10 +182,11 @@ export default function LandingPage() {
                 </a>
               </div>
 
-              <p className="text-xs text-zinc-500 max-w-[54ch] leading-relaxed border-l-2 border-white/[0.15] pl-3">
-                {signedBatches} signed batches × 25 tokens × 0.001 XLM. Generated tokens do not
-                establish delivery: the buyer pays strictly for acknowledged batches, while the
-                provider bounds unpaid exposure to at most one unacknowledged offer.
+              <p className="text-xs text-zinc-500 max-w-[56ch] leading-relaxed border-l-2 border-white/[0.15] pl-3">
+                Recorded {story.model} session ({story.id.slice(0, 8)}): {story.generated} tokens
+                generated, {story.acknowledged} acknowledged across {signedBatches} signed batches
+                × 25 tokens × 0.001 XLM. Provider bounds unpaid risk to at most one unacknowledged
+                offer.
               </p>
             </div>
 
@@ -189,7 +197,7 @@ export default function LandingPage() {
             >
               <div className="flex items-center justify-between gap-3 flex-wrap pb-3.5 border-b border-white/[0.08]">
                 <span className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                  Channel Settlement
+                  Live Testnet Proof · {story.generated} Gen / {story.acknowledged} Paid
                 </span>
                 <span className="badge badge-ok">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
@@ -309,12 +317,11 @@ export default function LandingPage() {
                     <span className="badge badge-warn">Unbounded Exposure</span>
                   </div>
                   <h3 className="text-xl font-semibold tracking-[-0.025em] text-zinc-100 mb-2.5">
-                    Prepay risks overpaying. Postpay risks unpaid compute.
+                    Interrupted AI streams break both prepay and postpay.
                   </h3>
                   <p className="text-sm text-zinc-400 leading-relaxed mb-4">
-                    AI inference streams break constantly — network drops, client cancels, budget
-                    exhaustion, or provider crashes. Existing payment patterns force one side to
-                    absorb the entire failure:
+                    Interrupted AI streams can leave buyers paying for unacknowledged output and
+                    providers exposed to unpaid work:
                   </p>
                   <div className="space-y-2.5">
                     <div className="tf-inset p-3.5 border-l-2 border-l-amber-500">
@@ -353,12 +360,14 @@ export default function LandingPage() {
                     <span className="badge badge-ok">Bounded Batch ACKs</span>
                   </div>
                   <h3 className="text-xl font-semibold tracking-[-0.025em] text-zinc-100 mb-2.5">
-                    Verify every 25 tokens. Settle cumulative vouchers on Stellar.
+                    Intelligent payments that stop when inference stops.
                   </h3>
                   <p className="text-sm text-zinc-400 leading-relaxed mb-4">
-                    TokenFlow meters inference in small sequential batches over a Soroban one-way
-                    payment channel so both buyer and provider have a hard, auditable stopping
-                    boundary without per-token chain transactions:
+                    TokenFlow introduces a new approach to AI micropayments using Stellar payment
+                    channels. Instead of authorizing the maximum cost of a request upfront, users
+                    authorize payments incrementally as they acknowledge batches of generated output.
+                    Each acknowledgment creates a verifiable payment commitment, allowing the
+                    provider to settle earned funds while the buyer recovers the unused deposit.
                   </p>
                   <div className="space-y-2.5">
                     <div className="tf-inset p-3.5 flex gap-3 items-start">
