@@ -1,3 +1,4 @@
+import {BrowserChat} from '../components/BrowserChat'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
@@ -180,6 +181,8 @@ const DEFAULT_MODELS: ModelOption[] = [
 
 export default function DashboardPage() {
   const router = useRouter()
+  const [blankChat,setBlankChat] = useState(false)
+  const [showProof,setShowProof] = useState(false)
   const [envMode, setEnvMode] = useState<'detecting' | 'local' | 'hosted'>('detecting')
   const [s, setSession] = useState<any>({})
   const [info, setInfo] = useState<any>(undefined)
@@ -214,6 +217,7 @@ export default function DashboardPage() {
     let active = true
     ;(async () => {
       try {
+        if (location.host !== '127.0.0.1:3064') throw new Error('Hosted')
         const r = await fetch('/api/info', {
           headers: { 'x-tokenflow': 'local' },
           cache: 'no-store',
@@ -237,6 +241,7 @@ export default function DashboardPage() {
       setEnvMode('hosted')
       const qRun = typeof router.query.run === 'string' ? router.query.run : ''
       if (qRun === 'story' || qRun === 'cut' || qRun === 'watch') {
+        setShowProof(true)
         setSelectedRunKey(qRun)
         const initial = buildRecordedSession(recorded.runs[qRun])
         setSession({ ...initial, history: HOSTED_HISTORY })
@@ -668,6 +673,9 @@ export default function DashboardPage() {
 
   const handleNewChat = useCallback(() => {
     if (isHosted) {
+      setBlankChat(true)
+      setShowProof(false)
+      if(router.query.run)void router.replace('/dashboard',undefined,{shallow:true})
       clearReplayTimers()
       replayCancelRef.current = true
       setSession({ status: 'Ready', history: HOSTED_HISTORY })
@@ -676,7 +684,7 @@ export default function DashboardPage() {
       return
     }
     callLocal('new')
-  }, [isHosted, clearReplayTimers, callLocal])
+  }, [isHosted, clearReplayTimers, callLocal,router])
 
   const handleSelectSession = useCallback(
     (sessionId: string) => {
@@ -729,6 +737,7 @@ export default function DashboardPage() {
           ? 'Reconcile'
           : 'Fund & send'
 
+  if(isHosted && !showProof) return <BrowserChat blank={blankChat} proofs={HOSTED_HISTORY} openProof={id=>{handleSelectSession(id);setShowProof(true)}}/>
   const composerBox = (
     <div className="tf-composer p-3.5 sm:p-4 w-full">
       <div className="flex items-start gap-2.5">
@@ -743,7 +752,7 @@ export default function DashboardPage() {
           value={prompt}
           placeholder={
             isHosted
-              ? 'Select a verified session or click Replay to stream real Stellar Testnet proofs…'
+              ? 'Recorded proof · Choose New Chat to talk to Qwen'
               : 'Ask me anything… (billed in verified batches of up to 25 tokens)'
           }
           onChange={(e) => setPrompt(e.target.value)}
@@ -1015,9 +1024,7 @@ export default function DashboardPage() {
                 </strong>
                 Real verified Stellar Testnet proofs — run locally on 127.0.0.1:3064 for live signing.
               </span>
-              <Link href="/#verify" className="font-mono text-zinc-200 hover:text-white whitespace-nowrap">
-                Local setup →
-              </Link>
+              <button onClick={()=>{handleNewChat();setBlankChat(false)}} className="font-mono text-zinc-200 hover:text-white whitespace-nowrap">Chat with Qwen →</button>
             </div>
           ) : null}
 

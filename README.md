@@ -486,7 +486,11 @@ Generated, received and billed count tokens. All money columns use test XLM. NVI
 
 ## 9. Dashboard walkthrough
 
-The [overview](web/pages/index.tsx) explains the protocol and shows archived examples. The [workspace](web/pages/dashboard.tsx) uses the local API when available. **Replay** plays stored evidence. **Fund & send** creates a new testnet session.
+**[Chat with Qwen in your browser](https://tokenflow-delta.vercel.app/dashboard)**. Type a message and press Enter. Use Shift+Enter for a new line. Ask follow-ups in the same conversation or choose **New Chat** for a blank thread. The first message downloads approximately 491 MB from Hugging Face. TokenFlow verifies the model hash and caches the file when browser storage allows. Qwen runs on your device. Speed depends on your CPU and available memory.
+
+Browser chat keeps up to 30 conversations in this browser profile and uses recent messages for context. Anyone sharing that profile can read saved chats. Prompts stay on the device. Browser chat has no payments or signing. Select **View replay** in the side panel to inspect a recorded Stellar session separately. The GitHub Pages viewer remains a standalone recording.
+
+**Local testnet walkthrough**. Open the [workspace](web/pages/dashboard.tsx) at `http://127.0.0.1:3064/dashboard` after completing the local setup below. **Fund & send** creates a new testnet session.
 
 1. Choose **Qwen** for local CPU inference or **NVIDIA** for cloud inference. Auto tries NVIDIA first, with Qwen as a fallback before the stream starts.
 2. Enter a non-sensitive prompt of up to 512 UTF-8 bytes. Set the inference cap to `0.040` for up to 40 output tokens. The channel deposits 1.000 test XLM regardless of the lower cap.
@@ -619,7 +623,9 @@ tokenflow/
 ├── docs/                      # Review scope, security notes and README images
 └── web/                       # Unified Next.js 16 + Tailwind dark app (/ landing + /dashboard)
     ├── pages/index.tsx        # Monochrome dark landing page & on-chain proof explorer
-    ├── pages/dashboard.tsx    # 3-pane Codex-style workspace (Local Live + Hosted Replay)
+    ├── pages/dashboard.tsx    # Local testnet, browser chat and proof replays
+    ├── components/BrowserChat.tsx # Device-local conversation history and streaming
+    ├── lib/browserModel.ts    # Pinned Qwen download, verification and inference
     ├── pages/api/             # Local-only /api/info & /api/session endpoints
     ├── components/            # DiamondMark, SessionSidebar, PipelineRail, TelemetryGrid, EscrowMeter, ReceiptCard
     ├── lib/                   # protocol.ts, provider.ts, delivery.ts, recorded-data.json
