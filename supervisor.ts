@@ -1,52 +1,117 @@
-import {spawn} from 'node:child_process'
-import {createInterface} from 'node:readline'
-import {existsSync,readFileSync,writeFileSync,renameSync,statSync} from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  statSync,
+} from 'node:fs'
 import assert from 'node:assert/strict'
-import {DatabaseSync} from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 process.umask(0o077)
-const id=process.argv[2]
+const id = process.argv[2]
 assert(/^[0-9a-f-]{36}$/.test(id))
-const dir='.private/'+id
-const owner=new DatabaseSync(dir+'/supervisor.sqlite')
+const dir = '.private/' + id
+const owner = new DatabaseSync(dir + '/supervisor.sqlite')
 owner.exec('BEGIN EXCLUSIVE')
-const file=dir+'/view'
-const s=JSON.parse(readFileSync(file,'utf8'))
-function save(){
- s.updated=Date.now()
- writeFileSync(file+'.tmp',JSON.stringify(s),{flush:true})
- renameSync(file+'.tmp',file)
+const file = dir + '/view'
+const s = JSON.parse(readFileSync(file, 'utf8'))
+let flushTimer: ReturnType<typeof setTimeout> | undefined
+let lastFlush = 0
+function save(immediate = true) {
+  const now = Date.now()
+  if (!immediate && now - lastFlush < 50) {
+    if (!flushTimer) {
+      flushTimer = setTimeout(() => {
+        flushTimer = undefined
+        save(true)
+      }, 50 - (now - lastFlush))
+    }
+    return
+  }
+  if (flushTimer) {
+    clearTimeout(flushTimer)
+    flushTimer = undefined
+  }
+  lastFlush = now
+  s.updated = now
+  writeFileSync(file + '.tmp', JSON.stringify(s), { flush: true })
+  renameSync(file + '.tmp', file)
 }
-function money(x:string|bigint){return (BigInt(x)/10000000n)+'.'+String(BigInt(x)%10000000n).padStart(7,'0').replace(/0{1,4}$/,'')}
-s.running=true
+import { money } from './web/lib/protocol.ts'
+s.running = true
 save()
-const worker=spawn(process.execPath,['live.ts',s.mode,id],{env:{...process.env,TF_LOCAL:'1',TF_LIMIT:String(s.limit),TF_PROMPT:s.prompt},stdio:['ignore','pipe','ignore']})
-const timer=setInterval(()=>{
- if(Date.now()-statSync(dir+'/heartbeat').mtimeMs>20000)writeFileSync(dir+'/cancel','')
- if(existsSync(dir+'/cancel')&&!s.settling){s.cancel=true;s.status='Stopped'}
- save()
-},500)
-createInterface({input:worker.stdout!}).on('line',line=>{
- if(line.startsWith('channel '))s.status='Generating'
- if(line.startsWith('GENERATED '))s.generated=Number(line.slice(10))
- if(line.startsWith('FRAME ')){
- const f=JSON.parse(line.slice(6));if(f.n>s.n){s.text+=f.text;s.n=f.n}
- s.generated=Math.max(s.generated,s.n);s.status='Receiving'
- }
- if(line==='AWAITING')s.status='Awaiting ACK'
- if(line.startsWith('SIGNED '))s.signed=money(line.slice(7))
- if(line.startsWith('ACK ')){s.ack=money(line.slice(4));s.units=Number(line.slice(4))/10000;s.status='Generating'}
- if(line.includes('PROVIDER_ERROR'))s.failed=true
- if(line.startsWith('highest accepted')||/^(close|refund|settle|close_start) /.test(line)){s.settling=true;s.status='Settling'}
- if(line.includes('REFUND_PENDING'))s.status='Refund pending'
- save()
+const worker = spawn(process.execPath, ['live.ts', s.mode, id], {
+  env: {
+    ...process.env,
+    TF_LOCAL: '1',
+    TF_LIMIT: String(s.limit),
+    TF_PROMPT: s.prompt,
+  },
+  stdio: ['ignore', 'pipe', 'ignore'],
 })
-worker.on('close',code=>{
- clearInterval(timer)
- s.running=false
- if(code===0&&existsSync(dir+'/receipt.json')){
- const r=JSON.parse(readFileSync(dir+'/receipt.json','utf8'))
- s.receipt={payout:money(r.payout),refund:money(r.refund),fees:money(r.transactions.reduce((a:bigint,t:any)=>a+BigInt(t.fee),0n)),tx:r.transactions}
- s.status=s.failed?'Provider stopped · confirmed':'Confirmed'
- }else if(s.status!=='Refund pending')s.status='Unknown'
- save()
+const timer = setInterval(() => {
+  if (Date.now() - statSync(dir + '/heartbeat').mtimeMs > 20000)
+    writeFileSync(dir + '/cancel', '')
+  if (existsSync(dir + '/cancel') && !s.settling) {
+    s.cancel = true
+    s.status = 'Stopped'
+  }
+  save()
+}, 500)
+createInterface({ input: worker.stdout! }).on('line', (line) => {
+  let frameOnly = false
+  if (line.startsWith('upload ')) s.status = 'Uploading contract'
+  if (line.startsWith('open ')) s.status = 'Opening channel'
+  if (line.startsWith('channel ')) {
+    s.status = 'Generating'
+    s.channel = line.slice(8)
+  }
+  if (line.startsWith('generation stopped')) s.failed = true
+  if (line.startsWith('GENERATED ')) s.generated = Number(line.slice(10))
+  if (line.startsWith('FRAME ')) {
+    const f = JSON.parse(line.slice(6))
+    if (f.n > s.n) {
+      s.text += f.text
+      s.n = f.n
+    }
+    s.generated = Math.max(s.generated, s.n)
+    if (s.status === 'Receiving') frameOnly = true
+    s.status = 'Receiving'
+  }
+  if (line === 'AWAITING') s.status = 'Awaiting ACK'
+  if (line.startsWith('SIGNED ')) s.signed = money(line.slice(7))
+  if (line.startsWith('ACK ')) {
+    s.ack = money(line.slice(4))
+    s.units = Number(line.slice(4)) / 10000
+    s.status = 'Generating'
+  }
+  if (line.includes('PROVIDER_ERROR')) s.failed = true
+  if (
+    line.startsWith('highest accepted') ||
+    /^(close|refund|settle|close_start) /.test(line)
+  ) {
+    s.settling = true
+    s.status = 'Settling'
+  }
+  if (line.includes('REFUND_PENDING')) s.status = 'Refund pending'
+  save(!frameOnly)
+})
+worker.on('close', (code) => {
+  clearInterval(timer)
+  s.running = false
+  if (code === 0 && existsSync(dir + '/receipt.json')) {
+    const r = JSON.parse(readFileSync(dir + '/receipt.json', 'utf8'))
+    s.receipt = {
+      payout: money(r.payout),
+      refund: money(r.refund),
+      fees: money(
+        r.transactions.reduce((a: bigint, t: any) => a + BigInt(t.fee), 0n),
+      ),
+      tx: r.transactions,
+    }
+    s.status = s.failed ? 'Provider stopped · confirmed' : 'Confirmed'
+  } else if (s.status !== 'Refund pending') s.status = 'Unknown'
+  save()
 })

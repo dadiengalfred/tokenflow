@@ -19,6 +19,7 @@ import { vault } from './vault.ts'
 import { inspect, server } from './check.ts'
 import { getInstanceStorageValue } from './vendor/dist/shared/getInstanceStorageValue.js'
 import { buildClose } from './vendor/dist/channel/server/Channel.js'
+import {verifier} from './boundary.ts'
 import { deliver } from './api.ts'
 import { submit } from './journal.ts'
 import { transfers } from './verify.ts'
@@ -43,7 +44,7 @@ assert(
 )
 const v = vault(process.argv[3])
 const { buyer, merchant, key, get, put } = v
-if (!get('mode')) put('mode', mode)
+if (!get('mode')) { if(process.env.TF_LOCAL==='1'&&mode==='qwen')put('quick','1'); put('mode', mode) }
 assert.equal(get('mode'), mode)
 const offline=mode==='watch',unilateral = offline||mode === 'unilateral',
   wait =
@@ -107,6 +108,7 @@ async function balances() {
   console.log(b)
   return b
 }
+let prepared:ReturnType<typeof verifier>|undefined
 async function run() {
   assert.equal(
     wasmHash.toString('hex'),
@@ -119,6 +121,11 @@ async function run() {
   const limit = Number(get('limit') ?? process.env.TF_LIMIT ?? 1000)
   assert(Number.isSafeInteger(limit) && limit > 0 && limit <= 1000)
   if (!get('limit')) put('limit', String(limit))
+  if(real && process.env.TF_LOCAL==='1' && !get('funded')){
+    // Start only the isolated verifier during setup. No generation or signing here.
+    prepared=verifier()
+    void prepared.catch(()=>{})
+  }
   const network = await server.getNetwork()
   assert.equal(network.passphrase, networkPassphrase)
   console.log(new Date().toISOString(), network, {
@@ -128,17 +135,26 @@ async function run() {
     key: key.publicKey(),
     wasm: wasmHash.toString('hex'),
   })
-  for (const id of [from, to]) {
-    if (!get(id)) {
+  if(process.env.TF_RECEIPT_ONLY==='1')assert(get(from)&&get(to)&&get('close-success')&&get('funded'))
+  await Promise.all(
+    [from, to].map(async (id) => {
+      if (get(id)) return
       const r = await fetch('https://friendbot.stellar.org/?addr=' + id, {
         signal: AbortSignal.timeout(60000),
       })
       if (!r.ok && r.status !== 400) throw Error('funding ' + r.status)
-      await sleep(4000)
-      await server.getAccount(id)
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await server.getAccount(id)
+          break
+        } catch (error) {
+          if (attempt >= 4) throw error
+          await sleep(1000)
+        }
+      }
       put(id, 'funded')
-    }
-  }
+    }),
+  )
   async function snapshot(name: string) {
     if (!get(name)) put(name, json(await balances()))
     const b = JSON.parse(get(name)!)
@@ -219,7 +235,7 @@ async function run() {
     token,
     signer: key.publicKey(),
     limit,
-    count: real ? 40 : mode === 'interrupt' ? 16 : 3,
+    count: real ? (get('quick') ? 41 : 40) : mode === 'interrupt' ? 16 : 3,
   }
   const contract = new Contract(channel)
   async function guard() {
@@ -238,6 +254,7 @@ async function run() {
     mode==='story'?3:mode === 'cut' ? 2 : mode === 'zero' ? 1 : mode === 'interrupt' ? 13 : 0,
     guard,
     prompt,
+    prepared,
   )
   if(offline&&!get('offline')){assert(highest);put('offline',JSON.stringify(terms));console.log('GATEWAY OFFLINE',v.id);return}
   const amount = highest?.amount ?? 0n
@@ -344,7 +361,7 @@ async function run() {
   assert.deepEqual(events, [
     [from, channel, deposit],
     ...(amount ? [[channel, to, amount]] : []),
-    [channel, from, deposit - amount],
+    ...(refund > 0n ? [[channel, from, refund]] : []),
   ])
   const receipt = {
     mode,
@@ -375,7 +392,7 @@ async function run() {
   )
   console.log('VERIFIED', mode, v.id)
 }
-run().catch((e) => {
+run().finally(async()=>{if(prepared)(await prepared.catch(()=>null))?.close()}).catch((e) => {
   console.error(
     'UNVERIFIED',
     e.name,

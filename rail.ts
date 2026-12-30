@@ -11,9 +11,10 @@ import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 
-export const deposit = 10_000_000n
+import {deposit,unitPrice} from './web/lib/protocol.ts'
+export {deposit}
 export function quote(previous: bigint, units: bigint) {
-  const next = previous + units * 10000n
+  const next = previous + units * unitPrice
   if (previous < 0n || units <= 0n || next > deposit) throw Error('budget')
   return next
 }

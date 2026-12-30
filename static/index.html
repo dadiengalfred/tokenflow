@@ -1,17 +1,538 @@
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'"><meta name="referrer" content="no-referrer"><title>TokenFlow · interruption receipt</title>
-<style>*{box-sizing:border-box}body{max-width:880px;margin:auto;background:#f4f5ee;color:#153733;font:17px/1.55 system-ui;padding:4vw}article{background:white;border:1px solid #ccdcd4;border-radius:18px;padding:24px;margin:14px 0}header,summary,a{font-weight:650;color:#006553}summary{cursor:pointer}pre,a,code{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}h1{font-size:clamp(30px,5vw,56px);line-height:1.08}b{display:block;font-size:23px}p{white-space:pre-wrap}aside{background:#d4efe3;border-radius:14px;padding:18px}
-body{max-width:990px;padding:clamp(16px,4vw,52px);background:#f5f6ef;color:#112f2d}header{font:700 12px/1.6 ui-monospace,monospace;letter-spacing:.09em}h1{letter-spacing:-.055em;margin:.58em 0 .35em;font-size:clamp(37px,6vw,66px)}h2{margin:42px 0 12px;letter-spacing:-.035em;line-height:1.2}aside{background:#103e36;color:white;padding:24px}aside b{color:#c5f5b7;font-size:clamp(21px,3vw,32px)}nav,section{display:flex;gap:10px;flex-wrap:wrap;margin:20px 0}nav a{padding:10px 14px;border:1px solid #9fb9ae;border-radius:22px;text-decoration:none}nav a:first-child{background:#006553;color:white}section div{flex:1;background:#e3ece3;padding:12px 16px;border-radius:12px;font-size:15px}section b{font-size:34px;line-height:1.25}summary{padding:10px 0}pre{font-size:12px;background:#eef4ee;padding:12px}a:hover,summary:hover{text-decoration:underline}a:focus-visible,summary:focus-visible{outline:3px solid #b55218}article{padding:20px}article b{margin:8px 0}article p{overflow-wrap:anywhere}html{scroll-padding-top:18px}small{display:block;margin:14px 0}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>TokenFlow · Interruption Settlement Proof</title>
+<style>
+:root{
+  --bg:#08090a;
+  --surface-1:#0d0f12;
+  --surface-2:#12151a;
+  --surface-3:#171b22;
+  --border:rgba(255,255,255,.08);
+  --border-strong:rgba(255,255,255,.15);
+  --ink:#f4f5f7;
+  --ink-2:#9ba3af;
+  --ink-3:#646d7a;
+  --accent:#10b981;
+  --accent-hi:#34d399;
+  --accent-soft:rgba(16,185,129,.12);
+  --accent-border:rgba(16,185,129,.30);
+  --warn:#f59e0b;
+  --warn-hi:#fbbf24;
+  --warn-soft:rgba(245,158,11,.11);
+  --warn-border:rgba(245,158,11,.30);
+  --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono","JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.6;
+  scroll-behavior:smooth;
+  scroll-padding-top:76px;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+body{
+  min-height:100dvh;
+  background:
+    radial-gradient(ellipse 75% 440px at 50% -140px,rgba(16,185,129,.10),transparent 72%),
+    radial-gradient(ellipse 40% 240px at 86% 6%,rgba(255,255,255,.035),transparent 70%),
+    var(--bg);
+  color:var(--ink);
+  overflow-x:hidden;
+}
+a{color:var(--accent-hi);text-decoration:none;transition:color .15s ease,border-color .15s ease,background .15s ease}
+a:hover{color:#6ee7b7}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent-hi);outline-offset:3px;border-radius:6px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+
+/* Topbar */
+.topbar{
+  position:sticky;top:0;z-index:20;
+  border-bottom:1px solid var(--border);
+  background:rgba(8,9,10,.82);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+}
+.topbar-inner{
+  max-width:1160px;margin:0 auto;padding:0 24px;height:58px;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand-mark{
+  width:28px;height:28px;border-radius:8px;flex:none;
+  display:grid;place-items:center;
+  background:linear-gradient(180deg,rgba(16,185,129,.22),rgba(16,185,129,.06));
+  border:1px solid var(--accent-border);
+  color:var(--accent-hi);
+}
+.brand-name{font-weight:650;font-size:15px;letter-spacing:-.02em;color:var(--ink)}
+.brand-sep{color:var(--ink-3);font-family:var(--mono);font-size:12px}
+.net-pill{
+  display:inline-flex;align-items:center;gap:6px;
+  font:500 11px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;
+  color:var(--ink-2);background:var(--surface-2);border:1px solid var(--border);
+  padding:5px 9px;border-radius:999px;white-space:nowrap;
+}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--accent-hi);box-shadow:0 0 8px rgba(52,211,153,.75)}
+.dot-warn{background:var(--warn-hi);box-shadow:0 0 8px rgba(251,191,36,.65)}
+.top-nav{display:flex;align-items:center;gap:4px}
+.top-nav a{
+  font-size:13px;font-weight:500;color:var(--ink-2);
+  padding:6px 10px;border-radius:8px;white-space:nowrap;
+}
+.top-nav a:hover{color:var(--ink);background:var(--surface-2)}
+
+/* Shell */
+.wrap{max-width:1160px;margin:0 auto;padding:44px 24px 84px}
+
+/* Hero */
+.hero{
+  display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,.98fr);
+  gap:28px;align-items:stretch;margin-bottom:56px;
+}
+.hero-copy{display:flex;flex-direction:column;justify-content:center;padding:8px 0}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:8px;align-self:flex-start;
+  font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+  color:var(--accent-hi);background:var(--accent-soft);border:1px solid var(--accent-border);
+  padding:6px 11px;border-radius:999px;margin-bottom:20px;
+}
+h1{
+  font-size:clamp(36px,4.8vw,58px);font-weight:650;line-height:1.04;
+  letter-spacing:-.042em;color:var(--ink);margin-bottom:18px;
+}
+h1 .line-accent{display:block;color:var(--ink-2)}
+h1 .line-accent em{font-style:normal;color:var(--accent-hi)}
+.lead{font-size:16px;line-height:1.62;color:var(--ink-2);max-width:52ch;margin-bottom:24px}
+.cta-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:20px}
+.btn-primary{
+  display:inline-flex;align-items:center;gap:8px;
+  font-size:13.5px;font-weight:600;letter-spacing:-.01em;
+  color:#04150e;background:var(--accent-hi);
+  padding:10px 16px;border-radius:10px;
+  box-shadow:0 0 0 1px rgba(52,211,153,.45),0 12px 30px -8px rgba(16,185,129,.45);
+}
+.btn-primary:hover{color:#03110b;background:#4ade80}
+.btn-ghost{
+  display:inline-flex;align-items:center;gap:7px;
+  font-size:13.5px;font-weight:500;color:var(--ink);
+  background:var(--surface-2);border:1px solid var(--border-strong);
+  padding:10px 15px;border-radius:10px;
+}
+.btn-ghost:hover{color:var(--ink);background:var(--surface-3);border-color:rgba(255,255,255,.24)}
+.hero-note{
+  font-size:12.5px;color:var(--ink-3);max-width:54ch;line-height:1.55;
+  border-left:2px solid var(--border-strong);padding-left:12px;
+}
+
+/* Instrument Panel */
+.panel{
+  background:var(--surface-1);
+  border:1px solid var(--border);
+  border-radius:16px;
+  padding:22px;
+  position:relative;
+  min-width:0;
+}
+.panel-glow{
+  background:linear-gradient(180deg,rgba(16,185,129,.05),rgba(13,15,18,1) 42%);
+  border-color:rgba(255,255,255,.10);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 24px 56px -24px rgba(0,0,0,.75);
+  display:flex;flex-direction:column;justify-content:space-between;gap:18px;
+}
+.panel-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding-bottom:14px;border-bottom:1px solid var(--border);
+}
+.panel-title{font:600 12px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--ink-2)}
+.status-chip{
+  display:inline-flex;align-items:center;gap:6px;
+  font:600 11px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;
+  padding:5px 9px;border-radius:999px;white-space:nowrap;
+}
+.chip-ok{color:var(--accent-hi);background:var(--accent-soft);border:1px solid var(--accent-border)}
+.chip-warn{color:var(--warn-hi);background:var(--warn-soft);border:1px solid var(--warn-border)}
+.chip-muted{color:var(--ink-2);background:var(--surface-2);border:1px solid var(--border)}
+
+.money-split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.money-cell{
+  background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:14px;
+}
+.money-label{font:500 11px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin-bottom:7px}
+.money-val{font-size:24px;font-weight:650;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums}
+.money-val.paid{color:var(--accent-hi)}
+.money-val.refund{color:var(--ink)}
+.money-sub{font:400 11.5px/1.3 var(--mono);color:var(--ink-3);margin-top:5px}
+
+/* Escrow Split Bar */
+.bar-block{display:flex;flex-direction:column;gap:8px}
+.bar-meta{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--ink-2);gap:8px;flex-wrap:wrap}
+.bar-track{
+  height:10px;width:100%;border-radius:999px;overflow:hidden;
+  background:var(--surface-3);border:1px solid var(--border);
+  display:flex;
+}
+.bar-paid{
+  height:100%;background:linear-gradient(90deg,var(--accent),var(--accent-hi));
+  box-shadow:0 0 12px rgba(16,185,129,.5);
+}
+.bar-refund{height:100%;background:rgba(148,163,184,.24)}
+.bar-legend{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font:500 11.5px/1.3 var(--mono);color:var(--ink-3)}
+.swatch{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.swatch-paid{background:var(--accent-hi)}
+.swatch-refund{background:rgba(148,163,184,.45)}
+
+/* KPI 3-grid */
+.kpi-grid{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;
+}
+.kpi{
+  background:var(--surface-2);border:1px solid var(--border);border-radius:11px;
+  padding:12px 13px;
+}
+.kpi b{display:block;font-size:26px;font-weight:650;letter-spacing:-.035em;line-height:1.15;font-variant-numeric:tabular-nums}
+.kpi span{display:block;font-size:12px;color:var(--ink-2);margin-top:3px}
+.kpi.k-ok b{color:var(--accent-hi)}
+.kpi.k-warn b{color:var(--warn-hi)}
+
+.fee-strip{
+  display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+  padding-top:12px;border-top:1px solid var(--border);
+  font:400 12px/1.4 var(--mono);color:var(--ink-3);
+}
+.fee-strip strong{color:var(--ink-2);font-weight:600}
+
+/* Section Headers */
+.sec{margin-bottom:54px}
+.sec-head{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--border);
+}
+.sec-kicker{font:600 11px/1 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--accent-hi);margin-bottom:6px}
+h2{font-size:clamp(22px,2.8vw,28px);font-weight:650;letter-spacing:-.03em;line-height:1.18;color:var(--ink)}
+.sec-sub{font-size:13.5px;color:var(--ink-2);max-width:46ch}
+
+/* Batch Timeline */
+.timeline{position:relative;display:flex;flex-direction:column;gap:16px;padding-left:28px}
+.timeline::before{
+  content:"";position:absolute;left:9px;top:24px;bottom:24px;width:1px;
+  background:linear-gradient(180deg,var(--accent-border),var(--accent-border) 62%,var(--warn-border));
+}
+.batch{
+  position:relative;background:var(--surface-1);border:1px solid var(--border);
+  border-radius:15px;padding:20px 22px;transition:border-color .15s ease;
+}
+.batch:hover{border-color:var(--border-strong)}
+.batch::before{
+  content:"";position:absolute;left:-24px;top:24px;width:11px;height:11px;border-radius:50%;
+  background:var(--accent-hi);border:2px solid var(--bg);
+  box-shadow:0 0 0 3px var(--accent-soft);
+}
+.batch.halted{border-color:var(--warn-border);background:linear-gradient(180deg,rgba(245,158,11,.04),var(--surface-1) 45%)}
+.batch.halted::before{
+  background:var(--bg);border:2px solid var(--warn-hi);
+  box-shadow:0 0 0 3px var(--warn-soft);
+}
+.batch-top{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  margin-bottom:14px;
+}
+.batch-id{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.batch-tag{font:600 12px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--ink)}
+.batch-amount{text-align:right;font-variant-numeric:tabular-nums}
+.batch-cum{font-size:17px;font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+.batch.paid .batch-cum{color:var(--accent-hi)}
+.batch.halted .batch-cum{color:var(--warn-hi)}
+.batch-delta{font:400 11.5px/1.3 var(--mono);color:var(--ink-3)}
+
+.prose-box{
+  background:var(--surface-2);border:1px solid var(--border);
+  border-left:2px solid var(--accent);border-radius:10px;
+  padding:14px 16px;font:400 14.5px/1.7 var(--mono);color:var(--ink);
+  white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:14px;
+}
+.batch.halted .prose-box{border-left-color:var(--warn);color:var(--ink-2)}
+
+.batch-meta{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  font:400 12px/1.4 var(--mono);color:var(--ink-3);margin-bottom:10px;
+}
+.meta-kv{display:flex;gap:16px;flex-wrap:wrap}
+.meta-kv span strong{color:var(--ink-2);font-weight:500}
+
+/* Disclosures */
+details{
+  border-top:1px solid var(--border);margin-top:8px;padding-top:10px;
+}
+summary{
+  cursor:pointer;list-style:none;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  font:500 13px/1.4 var(--mono);color:var(--accent-hi);
+  padding:4px 0;user-select:none;
+}
+summary::-webkit-details-marker{display:none}
+.batch.halted summary{color:var(--warn-hi)}
+summary::after{
+  content:"+";font:600 15px/1 var(--mono);color:var(--ink-3);
+  width:22px;height:22px;border-radius:6px;display:grid;place-items:center;
+  background:var(--surface-2);border:1px solid var(--border);flex:none;
+}
+details[open] summary::after{content:"−";color:var(--ink)}
+.inspect-body{margin-top:12px;display:flex;flex-direction:column;gap:12px}
+.kv-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;
+}
+.kv-card{
+  background:var(--surface-2);border:1px solid var(--border);border-radius:9px;padding:10px 12px;min-width:0;
+}
+.kv-k{font:500 10.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin-bottom:5px}
+.kv-v{font:400 12px/1.45 var(--mono);color:var(--ink);overflow-wrap:anywhere}
+.tok-strip{
+  display:flex;flex-wrap:wrap;gap:5px;
+  background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:10px;
+}
+.tok{
+  display:inline-flex;align-items:center;gap:5px;
+  background:var(--surface-3);border:1px solid var(--border);border-radius:6px;
+  padding:3px 7px;font:400 11.5px/1.2 var(--mono);color:var(--ink);
+}
+.tok i{font-style:normal;color:var(--ink-3);font-size:10px}
+pre{
+  background:#060708;border:1px solid var(--border);border-radius:10px;
+  padding:14px;font:400 11.5px/1.55 var(--mono);color:#c5ccd6;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow-y:auto;
+}
+
+/* 2-Col Proof Grid */
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.contract-chip{
+  display:block;font:400 12px/1.45 var(--mono);color:var(--ink);
+  background:var(--surface-2);border:1px solid var(--border);border-radius:9px;
+  padding:9px 12px;overflow-wrap:anywhere;margin:14px 0 16px;
+}
+.tx-list{display:flex;flex-direction:column;gap:10px}
+.tx-row{
+  background:var(--surface-2);border:1px solid var(--border);border-radius:11px;
+  padding:12px 14px;transition:border-color .15s ease;
+}
+.tx-row:hover{border-color:var(--border-strong)}
+.tx-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  margin-bottom:6px;
+}
+.tx-label{font-size:13px;font-weight:600;color:var(--ink)}
+.tx-meta{font:400 11.5px/1 var(--mono);color:var(--ink-3)}
+.tx-hash{
+  display:block;font:400 12px/1.45 var(--mono);color:var(--accent-hi);
+  overflow-wrap:anywhere;
+}
+.tx-hash:hover{text-decoration:underline}
+
+.conservation{
+  margin-top:14px;padding:11px 13px;border-radius:10px;
+  background:var(--accent-soft);border:1px solid var(--accent-border);
+  font:500 12px/1.45 var(--mono);color:var(--accent-hi);
+}
+
+/* Watcher Ledger Rail */
+.watcher-rail{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;
+  margin:14px 0 16px;
+}
+.w-step{
+  background:var(--surface-2);border:1px solid var(--border);border-radius:9px;
+  padding:9px 10px;min-width:0;
+}
+.w-step.hit{border-color:var(--accent-border);background:var(--accent-soft)}
+.w-step b{display:block;font:600 12px/1.2 var(--mono);color:var(--ink)}
+.w-step.hit b{color:var(--accent-hi)}
+.w-step span{display:block;font-size:11px;color:var(--ink-3);margin-top:3px;line-height:1.3}
+
+/* Policy Comparison */
+.compare-bars{display:flex;flex-direction:column;gap:14px;margin:18px 0 22px}
+.cbar-row{
+  background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:14px 16px;
+}
+.cbar-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+.cbar-name{font-size:13.5px;font-weight:600;color:var(--ink)}
+.cbar-val{font:600 13px/1 var(--mono);color:var(--ink-2)}
+.cbar-val.good{color:var(--accent-hi)}
+.cbar-val.risk{color:var(--warn-hi)}
+.cbar-track{height:8px;background:var(--surface-3);border-radius:999px;overflow:hidden}
+.cbar-fill-risk{height:100%;width:100%;background:linear-gradient(90deg,rgba(245,158,11,.55),var(--warn))}
+.cbar-fill-good{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent-hi));min-width:10px}
+
+.tbl-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:11px;margin-bottom:12px}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th{
+  text-align:left;font:600 11px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.06em;
+  color:var(--ink-3);background:var(--surface-2);padding:10px 12px;border-bottom:1px solid var(--border);
+}
+td{padding:10px 12px;border-bottom:1px solid var(--border);color:var(--ink-2)}
+tr:last-child td{border-bottom:none}
+td.col-key{font-family:var(--mono);color:var(--ink);font-size:12.5px}
+td.col-num,th.col-num{text-align:right;font-family:var(--mono)}
+td.col-good{color:var(--accent-hi)}
+td.col-warn{color:var(--warn-hi)}
+
+/* Terminal Verify Card */
+.term{
+  background:#060708;border:1px solid var(--border-strong);border-radius:14px;overflow:hidden;
+  margin-bottom:16px;
+}
+.term-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--border);
+}
+.term-dots{display:flex;gap:6px}
+.term-dots i{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.14);display:block}
+.term-cmd{
+  padding:16px 18px;font:500 13.5px/1.6 var(--mono);color:var(--accent-hi);
+  overflow-wrap:anywhere;
+}
+.term-cmd span{color:var(--ink-3);user-select:none;margin-right:8px}
+.check-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.check-card{
+  background:var(--surface-2);border:1px solid var(--border);border-radius:11px;padding:13px 14px;
+}
+.check-card strong{display:block;font-size:13px;font-weight:600;color:var(--ink);margin-bottom:4px}
+.check-card p{font-size:12.5px;color:var(--ink-2);line-height:1.5}
+.footnote{font-size:12.5px;color:var(--ink-3);line-height:1.6}
+
+.site-foot{
+  margin-top:40px;padding-top:20px;border-top:1px solid var(--border);
+  display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;
+  font:400 12px/1.5 var(--mono);color:var(--ink-3);
+}
+
+@media(max-width:920px){
+  .hero{grid-template-columns:1fr;gap:20px}
+  .grid-2{grid-template-columns:1fr}
+  .check-grid{grid-template-columns:1fr}
+  .top-nav{display:none}
+}
+@media(max-width:560px){
+  .wrap{padding:26px 16px 64px}
+  .topbar-inner{padding:0 16px}
+  .brand-sep,.net-pill{display:none}
+  .panel{padding:16px}
+  .money-split{grid-template-columns:1fr}
+  .kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .kpi{padding:10px 9px}
+  .kpi b{font-size:21px}
+  .kpi span{font-size:11px}
+  .timeline{padding-left:22px}
+  .batch{padding:16px}
+  .batch::before{left:-18px}
+  .watcher-rail{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cta-row{flex-direction:column;align-items:stretch}
+  .btn-primary,.btn-ghost{justify-content:center}
+}
 </style>
-<header>TOKENFLOW &nbsp; / &nbsp; STELLAR TESTNET &nbsp; / &nbsp; RECORDED REPLAY</header>
-<h1>68 tokens generated.<br>50 paid for.</h1>
-<p>Real Qwen2.5 inference, interrupted before the third acknowledgment. This recorded testnet session requires no wallet. Nothing runs or signs here.</p>
-<section><div><b>68</b>Generated</div><div><b>50</b>Acknowledged</div><div><b>18</b>Unacknowledged</div></section>
-<aside><b>0.050 XLM paid · 0.950 XLM refunded</b>1.000 test XLM deposited · 0.0318301 XLM network fees separately</aside>
-<nav><a href="#ack">1 · Inspect ACK</a><a href="https://stellar.expert/explorer/testnet/tx/999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27">2 · Verify close ↗</a><a href="#verify">3 · Reproduce</a><a href="#watch">Offline watcher</a></nav>
-<small>Two signed batches × 25 tokens × 0.001 XLM. Generated tokens do not establish delivery. The buyer pays for acknowledged output. The provider risks one unpaid offered batch.</small>
-<h2 id="ack">Follow the acknowledgments</h2><article><header>BATCH 1 · 25 TOKENS</header><b>0.025 XLM cumulative</b><p>A lighthouse dreams of sailing past the moon,
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 4.25h11M2.5 8h7.5M2.5 11.75h4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12.5" cy="10.75" r="2.25" fill="currentColor"/></svg></div>
+      <span class="brand-name">TokenFlow</span>
+      <span class="brand-sep">/</span>
+      <span class="net-pill"><span class="dot"></span>Stellar Testnet · Protocol 30</span>
+    </div>
+    <nav class="top-nav" aria-label="Sections">
+      <a href="#ack">ACK Chain</a>
+      <a href="#onchain">On-Chain</a>
+      <a href="#watch">Watcher</a>
+      <a href="#policy">Policy</a>
+      <a href="#verify">Verify</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="hero-copy">
+      <div class="eyebrow"><span class="dot"></span>Recorded Replay · Run 44363a3e</div>
+      <h1>68 tokens generated.<span class="line-accent"><em>50</em> paid for.</span></h1>
+      <p class="lead">Real Qwen2.5-0.5B-Instruct-GGUF/Q4_K_M inference settled over a Soroban one-way payment channel, interrupted mid-stream before the third acknowledgment. Zero wallet required; nothing executes or signs in this page.</p>
+      <div class="cta-row">
+        <a class="btn-primary" href="#ack">Inspect signed ACKs ↓</a>
+        <a class="btn-ghost" href="https://stellar.expert/explorer/testnet/tx/999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27" rel="noreferrer">Verify close on Stellar Expert ↗</a>
+        <a class="btn-ghost" href="#verify">Reproduce offline</a>
+      </div>
+      <p class="hero-note">2 signed batches × 25 tokens × 0.001 XLM. Generated tokens do not establish delivery: the buyer pays strictly for acknowledged batches, while the provider bounds unpaid exposure to at most one unacknowledged offer.</p>
+    </div>
+
+    <aside class="panel panel-glow" aria-label="Settlement summary">
+      <div class="panel-head">
+        <span class="panel-title">Channel Settlement</span>
+        <span class="status-chip chip-ok"><span class="dot"></span>Confirmed · Ledger 6,506,652</span>
+      </div>
+
+      <div class="money-split">
+        <div class="money-cell">
+          <div class="money-label">Settled to Provider</div>
+          <div class="money-val paid">0.050 XLM</div>
+          <div class="money-sub">500,000 stroops · 5.0% of escrow</div>
+        </div>
+        <div class="money-cell">
+          <div class="money-label">Refunded to Buyer</div>
+          <div class="money-val refund">0.950 XLM</div>
+          <div class="money-sub">9,500,000 stroops · 95.0% returned</div>
+        </div>
+      </div>
+
+      <div class="bar-block">
+        <div class="bar-meta">
+          <span>Escrow conservation</span>
+          <span class="mono">1.000 XLM deposited · 0.000 remaining</span>
+        </div>
+        <div class="bar-track" role="img" aria-label="5 percent settled to provider, 95 percent refunded to buyer">
+          <div class="bar-paid" style="width:5.00%"></div>
+          <div class="bar-refund" style="width:95.00%"></div>
+        </div>
+        <div class="bar-legend">
+          <span><i class="swatch swatch-paid"></i>Paid 0.050 XLM</span>
+          <span><i class="swatch swatch-refund"></i>Refunded 0.950 XLM</span>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><b>68</b><span>Generated</span></div>
+        <div class="kpi k-ok"><b>50</b><span>Acknowledged</span></div>
+        <div class="kpi k-warn"><b>18</b><span>Unacknowledged</span></div>
+      </div>
+
+      <div class="fee-strip">
+        <span>Network fees (separate from cap)</span>
+        <strong>0.0318301 test XLM</strong>
+      </div>
+    </aside>
+  </section>
+
+  <section class="sec" id="ack">
+    <div class="sec-head">
+      <div>
+        <div class="sec-kicker">01 · Cryptographic Batch Ledger</div>
+        <h2>Follow the acknowledgments</h2>
+      </div>
+      <p class="sec-sub">Each batch binds exact token IDs, UTF-8 text digest, and cumulative voucher stroops with dual Ed25519 signatures before the next batch is generated.</p>
+    </div>
+    <div class="timeline">
+      <article class="batch paid"><div class="batch-top"><div class="batch-id"><span class="batch-tag">Batch 01 · 25 tokens</span><span class="status-chip chip-ok"><span class="dot"></span>Signed &amp; ACKed</span></div><div class="batch-amount"><div class="batch-cum">0.025 XLM cumulative</div><div class="batch-delta">+0.025 XLM (250,000 stroops)</div></div></div><div class="prose-box">A lighthouse dreams of sailing past the moon,
 Its sails a gentle breeze, a gentle breeze,
-Its beams a beacon,</p><details><summary>Inspect signed ACK and IDs</summary><pre>{
+Its beams a beacon,</div><div class="batch-meta"><div class="meta-kv"><span>digest <strong>3ba46cbf74a7…2c0c4cde</strong></span><span>tokens <strong>25</strong></span><span>eof <strong>false</strong></span></div><span>Ed25519 verified</span></div><details><summary>Inspect signed ACK, token IDs &amp; raw proof</summary><div class="inspect-body"><div class="kv-grid"><div class="kv-card"><div class="kv-k">SHA-256 Digest</div><div class="kv-v">3ba46cbf74a7ec0e91fa0157bf05625bab8efdcd9d5900c4ffd290202c0c4cde</div></div><div class="kv-card"><div class="kv-k">Cumulative Authorization</div><div class="kv-v">250,000 stroops (0.025 XLM)</div></div><div class="kv-card"><div class="kv-k">Ed25519 Binding Sig</div><div class="kv-v">a59111bfa62fc287ad…a42f6f52680f</div></div><div class="kv-card"><div class="kv-k">Soroban Voucher Sig</div><div class="kv-v">3c8fab2362195e8273…79d5433be70b</div></div></div><div><div class="kv-k" style="margin-bottom:6px">Verified Qwen2.5 Token IDs (25)</div><div class="tok-strip"><span class="tok"><i>32</i>A</span><span class="tok"><i>326</i>·l</span><span class="tok"><i>57909</i>ighthouse</span><span class="tok"><i>18707</i>·dreams</span><span class="tok"><i>315</i>·of</span><span class="tok"><i>50029</i>·sailing</span><span class="tok"><i>3267</i>·past</span><span class="tok"><i>279</i>·the</span><span class="tok"><i>17788</i>·moon</span><span class="tok"><i>345</i>,↵</span><span class="tok"><i>36120</i>Its</span><span class="tok"><i>85005</i>·sails</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>21700</i>·gentle</span><span class="tok"><i>45285</i>·breeze</span><span class="tok"><i>11</i>,</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>21700</i>·gentle</span><span class="tok"><i>45285</i>·breeze</span><span class="tok"><i>345</i>,↵</span><span class="tok"><i>36120</i>Its</span><span class="tok"><i>49945</i>·beams</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>51302</i>·beacon</span><span class="tok"><i>11</i>,</span></div></div><pre>{
   &quot;batch&quot;: {
     &quot;terms&quot;: {
       &quot;session&quot;: &quot;44363a3e-542d-4fba-a0f6-fa3730c3343e&quot;,
@@ -101,10 +622,10 @@ Its beams a beacon,</p><details><summary>Inspect signed ACK and IDs</summary><pr
     &quot;amount&quot;: &quot;250000&quot;,
     &quot;signature&quot;: &quot;3c8fab2362195e8273a145e47fd14c11031e580c2891b1e970a71763ae85889ffa5aa1cecbc4ed06eaf3e464f9168b9b5a2f224a48a74f072b2a79d5433be70b&quot;
   }
-}</pre></details></article><article><header>BATCH 2 · 25 TOKENS</header><b>0.050 XLM cumulative</b><p> a beacon,
+}</pre></div></details></article><article class="batch paid"><div class="batch-top"><div class="batch-id"><span class="batch-tag">Batch 02 · 25 tokens</span><span class="status-chip chip-ok"><span class="dot"></span>Signed &amp; ACKed</span></div><div class="batch-amount"><div class="batch-cum">0.050 XLM cumulative</div><div class="batch-delta">+0.025 XLM (250,000 stroops)</div></div></div><div class="prose-box"> a beacon,
 Its light a light, a light,
 Its watch a watch, a watch,
-Its crew a crew, a</p><details><summary>Inspect signed ACK and IDs</summary><pre>{
+Its crew a crew, a</div><div class="batch-meta"><div class="meta-kv"><span>digest <strong>a5a8318c7d4f…baea90b0</strong></span><span>tokens <strong>25</strong></span><span>eof <strong>false</strong></span></div><span>Ed25519 verified</span></div><details><summary>Inspect signed ACK, token IDs &amp; raw proof</summary><div class="inspect-body"><div class="kv-grid"><div class="kv-card"><div class="kv-k">SHA-256 Digest</div><div class="kv-v">a5a8318c7d4f3b0751cc6c88b49a4abf25121dcb3f6bc0c33c274ffcbaea90b0</div></div><div class="kv-card"><div class="kv-k">Cumulative Authorization</div><div class="kv-v">500,000 stroops (0.050 XLM)</div></div><div class="kv-card"><div class="kv-k">Ed25519 Binding Sig</div><div class="kv-v">59a963bd59b51ea0d5…6f31fe24b209</div></div><div class="kv-card"><div class="kv-k">Soroban Voucher Sig</div><div class="kv-v">55c573a74f41233b6e…c963e6ad6702</div></div></div><div><div class="kv-k" style="margin-bottom:6px">Verified Qwen2.5 Token IDs (25)</div><div class="tok-strip"><span class="tok"><i>264</i>·a</span><span class="tok"><i>51302</i>·beacon</span><span class="tok"><i>345</i>,↵</span><span class="tok"><i>36120</i>Its</span><span class="tok"><i>3100</i>·light</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>3100</i>·light</span><span class="tok"><i>11</i>,</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>3100</i>·light</span><span class="tok"><i>345</i>,↵</span><span class="tok"><i>36120</i>Its</span><span class="tok"><i>3736</i>·watch</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>3736</i>·watch</span><span class="tok"><i>11</i>,</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>3736</i>·watch</span><span class="tok"><i>345</i>,↵</span><span class="tok"><i>36120</i>Its</span><span class="tok"><i>13627</i>·crew</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>13627</i>·crew</span><span class="tok"><i>11</i>,</span><span class="tok"><i>264</i>·a</span></div></div><pre>{
   &quot;batch&quot;: {
     &quot;terms&quot;: {
       &quot;session&quot;: &quot;44363a3e-542d-4fba-a0f6-fa3730c3343e&quot;,
@@ -194,9 +715,9 @@ Its crew a crew, a</p><details><summary>Inspect signed ACK and IDs</summary><pre
     &quot;amount&quot;: &quot;500000&quot;,
     &quot;signature&quot;: &quot;55c573a74f41233b6e429a5564d2cad6e08cc46095d6a41a2a07c38a3df97977b24ef752eebdf425685c3709095f2112507d6c49dcf7b5fdc562c963e6ad6702&quot;
   }
-}</pre></details></article><article><header>BATCH 3 · 18 TOKENS</header><b>Interrupted · no signature</b><p> crew,
+}</pre></div></details></article><article class="batch halted"><div class="batch-top"><div class="batch-id"><span class="batch-tag">Batch 03 · 18 tokens</span><span class="status-chip chip-warn"><span class="dot dot-warn"></span>Interrupted · No Signature</span></div><div class="batch-amount"><div class="batch-cum">0.000 XLM delta · Halted</div><div class="batch-delta">18 offered tokens · unsigned</div></div></div><div class="prose-box"> crew,
 Its name a name, a name,
-Its spirit a spirit, a spirit.</p><details><summary>Inspect unaccepted offer</summary><pre>{
+Its spirit a spirit, a spirit.</div><div class="batch-meta"><div class="meta-kv"><span>digest <strong>1c93ee2dc35f…309f8a1c</strong></span><span>tokens <strong>18</strong></span><span>eof <strong>true</strong></span></div><span>unsigned offer</span></div><details><summary>Inspect unaccepted offer &amp; token IDs</summary><div class="inspect-body"><div class="kv-grid"><div class="kv-card"><div class="kv-k">SHA-256 Digest</div><div class="kv-v">1c93ee2dc35f03f0d63a25b2594c93ec81dde2b6af8c35c6ceb2080c309f8a1c</div></div><div class="kv-card"><div class="kv-k">Cumulative Authorization</div><div class="kv-v">Not signed (prior 500,000 stroops stands)</div></div><div class="kv-card"><div class="kv-k">Settlement Impact</div><div class="kv-v">0 stroops added · excluded from final close</div></div><div class="kv-card"><div class="kv-k">Challenge Realm</div><div class="kv-v">tokenflow.local · never acknowledged</div></div></div><div><div class="kv-k" style="margin-bottom:6px">Verified Qwen2.5 Token IDs (18)</div><div class="tok-strip"><span class="tok"><i>13627</i>·crew</span><span class="tok"><i>345</i>,↵</span><span class="tok"><i>36120</i>Its</span><span class="tok"><i>829</i>·name</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>829</i>·name</span><span class="tok"><i>11</i>,</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>829</i>·name</span><span class="tok"><i>345</i>,↵</span><span class="tok"><i>36120</i>Its</span><span class="tok"><i>8913</i>·spirit</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>8913</i>·spirit</span><span class="tok"><i>11</i>,</span><span class="tok"><i>264</i>·a</span><span class="tok"><i>8913</i>·spirit</span><span class="tok"><i>13</i>.</span></div></div><pre>{
   &quot;batch&quot;: {
     &quot;terms&quot;: {
       &quot;session&quot;: &quot;44363a3e-542d-4fba-a0f6-fa3730c3343e&quot;,
@@ -266,10 +787,94 @@ Its spirit a spirit, a spirit.</p><details><summary>Inspect unaccepted offer</su
     &quot;amount&quot;: &quot;680000&quot;,
     &quot;challenge&quot;: &quot;Payment id=\&quot;fc9c372c-0a2c-467a-9e8f-40183fcf7526\&quot;, realm=\&quot;tokenflow.local\&quot;, method=\&quot;stellar\&quot;, intent=\&quot;channel\&quot;, request=\&quot;eyJhbW91bnQiOiIxODAwMDAiLCJjaGFubmVsIjoiQ0FVQTZIU0ZHQVJHTFBRM1JHQ0dNSjRUSUlNTFJONkszSlRRUU1FT0NQSkNLMzRNRDNKVkpIRVAiLCJleHRlcm5hbElkIjoiNDQzNjNhM2UtNTQyZC00ZmJhLWEwZjYtZmEzNzMwYzMzNDNlLXF3ZW4iLCJtZXRob2REZXRhaWxzIjp7ImN1bXVsYXRpdmVBbW91bnQiOiI1MDAwMDAiLCJuZXR3b3JrIjoic3RlbGxhcjp0ZXN0bmV0IiwicmVmZXJlbmNlIjoiMWM5M2VlMmRjMzVmMDNmMGQ2M2EyNWIyNTk0YzkzZWM4MWRkZTJiNmFmOGMzNWM2Y2ViMjA4MGMzMDlmOGExYyJ9fQ\&quot;&quot;
   }
-}</pre></details></article><h2>On-chain record</h2><article><code>CAUA6HSFGARGLPQ3RGCGMJ4TIIMLRN6K3JTQQMEOCPJCK34MD3JVJHEP</code><p>Upload · ledger 6506647<br><a href="https://stellar.expert/explorer/testnet/tx/90487e1c9127ef073bfdc4b44e91df763867e9210c6869eb038a9e47482a181a" rel="noreferrer">90487e1c9127ef073bfdc4b44e91df763867e9210c6869eb038a9e47482a181a</a></p><p>Open · ledger 6506648<br><a href="https://stellar.expert/explorer/testnet/tx/ce1b9e3783f0d6e909358825a91177628b50fa2169e20efb1cac70452d4e3bf0" rel="noreferrer">ce1b9e3783f0d6e909358825a91177628b50fa2169e20efb1cac70452d4e3bf0</a></p><p>Close and refund · ledger 6506652<br><a href="https://stellar.expert/explorer/testnet/tx/999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27" rel="noreferrer">999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27</a></p></article><h2 id="verify">Reproduce the receipt</h2><p>From the candidate root with Node 26.14.0, follow README.md. Install the released Stellar JS SDK once, then verify offline.</p><pre>(cd verify &amp;&amp; npm ci --ignore-scripts) &amp;&amp; node verify/validate.mjs</pre>
-<p>Checks signed ACKs, voucher amounts, opening and closing transaction signatures, archived transfers and recorded balance arithmetic. Upload records and original WASM are withheld for build-path privacy. Of the story fees, 0.0057512 XLM is the reported upload fee. An archive alone cannot establish consensus. Explorer links need internet access.</p>
-<h2 id="watch">Gateway offline · fixture</h2>
-<p>Three deterministic batches. The buyer initiated close at ledger 6506634. A separate watcher settled 0.075 XLM at 6506635 before deadline 6506650. The buyer recovered 0.925 XLM at 6506652. Controlled test only.</p><article><code>CBW3OYEETBM6ZDEJKZO6VVXFMLXXXWTPB7I5VIBCXV7RJMXLQILVWVVK</code><p>Initiate close<br><a href="https://stellar.expert/explorer/testnet/tx/860b83574e5a840ff885409e8ffdcaef9cda45c503af4ee85f023bc558f0abbd">860b83574e5a840ff885409e8ffdcaef9cda45c503af4ee85f023bc558f0abbd</a></p><p>Watcher settlement<br><a href="https://stellar.expert/explorer/testnet/tx/b98afc8bca44890136761b5baf5afde46050b6813f50bfbe86bd2d5bdfd03e40">b98afc8bca44890136761b5baf5afde46050b6813f50bfbe86bd2d5bdfd03e40</a></p><p>Refund<br><a href="https://stellar.expert/explorer/testnet/tx/7f75f4c65dcbd72269e21260a1618f59955d35ebeee44e5c4e0934771a5d5ece">7f75f4c65dcbd72269e21260a1618f59955d35ebeee44e5c4e0934771a5d5ece</a></p></article><h2>What if the buyer authorized the maximum?</h2><p>Under a maximum fallback, authorization could remain at 1 XLM without a final signature. This run authorized 0.050 XLM. The comparison models a documented policy. It measures no upstream service or actual overcharge.</p><details><summary>Local policy harness · 48 observations</summary>Six repeats per policy and scenario. Median local time in milliseconds, excess authorization in stroops, unpaid delivery in tokens. Fees and inference excluded. The interruption case stops at 25 acknowledged tokens, earlier than the recording.<pre>{
+}</pre></div></details></article>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="grid-2">
+      <div class="panel" id="onchain">
+        <div class="panel-head">
+          <span class="panel-title">02 · On-Chain Record</span>
+          <span class="status-chip chip-ok">Qwen2.5 Session</span>
+        </div>
+        <code class="contract-chip">CAUA6HSFGARGLPQ3RGCGMJ4TIIMLRN6K3JTQQMEOCPJCK34MD3JVJHEP</code>
+        <div class="tx-list">
+          <div class="tx-row"><div class="tx-head"><span class="tx-label">01 · Contract Upload</span><span class="tx-meta">Ledger 6,506,647 · fee 0.0057512 XLM · Reported upload ID only</span></div><a class="tx-hash" href="https://stellar.expert/explorer/testnet/tx/90487e1c9127ef073bfdc4b44e91df763867e9210c6869eb038a9e47482a181a" rel="noreferrer">90487e1c9127ef073bfdc4b44e91df763867e9210c6869eb038a9e47482a181a ↗</a></div><div class="tx-row"><div class="tx-head"><span class="tx-label">02 · Open Channel</span><span class="tx-meta">Ledger 6,506,648 · fee 0.0231666 XLM · 1.000 XLM escrowed</span></div><a class="tx-hash" href="https://stellar.expert/explorer/testnet/tx/ce1b9e3783f0d6e909358825a91177628b50fa2169e20efb1cac70452d4e3bf0" rel="noreferrer">ce1b9e3783f0d6e909358825a91177628b50fa2169e20efb1cac70452d4e3bf0 ↗</a></div><div class="tx-row"><div class="tx-head"><span class="tx-label">03 · Close &amp; Refund</span><span class="tx-meta">Ledger 6,506,652 · fee 0.0029123 XLM · 0.050 paid · 0.950 refunded</span></div><a class="tx-hash" href="https://stellar.expert/explorer/testnet/tx/999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27" rel="noreferrer">999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27 ↗</a></div>
+        </div>
+        <div class="conservation">Verified transfer conservation: 1.0000000 XLM escrowed → 0.0500000 provider + 0.9500000 buyer · channel balance 0</div>
+      </div>
+
+      <div class="panel" id="watch">
+        <div class="panel-head">
+          <span class="panel-title">03 · Gateway Offline · Fixture</span>
+          <span class="status-chip chip-muted">Independent Watcher</span>
+        </div>
+        <p style="font-size:13.5px;color:var(--ink-2);margin-top:14px">Three deterministic batches. While the gateway stayed offline, the buyer initiated unilateral close at ledger 6,506,634. An independent watcher settled 0.075 XLM one ledger later — 15 ledgers before deadline — and the buyer recovered 0.925 XLM. Controlled test only.</p>
+        <code class="contract-chip">CBW3OYEETBM6ZDEJKZO6VVXFMLXXXWTPB7I5VIBCXV7RJMXLQILVWVVK</code>
+        <div class="watcher-rail">
+          <div class="w-step"><b>6,506,634</b><span>Buyer initiates close</span></div>
+          <div class="w-step hit"><b>6,506,635</b><span>Watcher settles 0.075</span></div>
+          <div class="w-step"><b>6,506,650</b><span>Waiting deadline</span></div>
+          <div class="w-step hit"><b>6,506,652</b><span>Buyer refunds 0.925</span></div>
+        </div>
+        <div class="tx-list">
+          <div class="tx-row"><div class="tx-head"><span class="tx-label">01 · Buyer Initiates Close</span><span class="tx-meta">Ledger 6,506,634 · starts deadline window</span></div><a class="tx-hash" href="https://stellar.expert/explorer/testnet/tx/860b83574e5a840ff885409e8ffdcaef9cda45c503af4ee85f023bc558f0abbd" rel="noreferrer">860b83574e5a840ff885409e8ffdcaef9cda45c503af4ee85f023bc558f0abbd ↗</a></div><div class="tx-row"><div class="tx-head"><span class="tx-label">02 · Watcher Settles 0.075 XLM</span><span class="tx-meta">Ledger 6,506,635 · 15 ledgers before expiry</span></div><a class="tx-hash" href="https://stellar.expert/explorer/testnet/tx/b98afc8bca44890136761b5baf5afde46050b6813f50bfbe86bd2d5bdfd03e40" rel="noreferrer">b98afc8bca44890136761b5baf5afde46050b6813f50bfbe86bd2d5bdfd03e40 ↗</a></div><div class="tx-row"><div class="tx-head"><span class="tx-label">03 · Buyer Claims 0.925 XLM Refund</span><span class="tx-meta">Ledger 6,506,652 · after deadline 6,506,650</span></div><a class="tx-hash" href="https://stellar.expert/explorer/testnet/tx/7f75f4c65dcbd72269e21260a1618f59955d35ebeee44e5c4e0934771a5d5ece" rel="noreferrer">7f75f4c65dcbd72269e21260a1618f59955d35ebeee44e5c4e0934771a5d5ece ↗</a></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="policy">
+    <div class="panel">
+      <div class="sec-head" style="margin-bottom:0;border-bottom:none;padding-bottom:0">
+        <div>
+          <div class="sec-kicker">04 · Exposure Analysis</div>
+          <h2>What if the buyer authorized the maximum?</h2>
+        </div>
+        <span class="status-chip chip-muted">48 Local Observations</span>
+      </div>
+      <p style="font-size:14px;color:var(--ink-2);margin-top:12px;max-width:74ch">Under an advance maximum fallback, authorization can remain at the full 1.000 XLM cap if a stream breaks before a final signature. This recorded run authorized only 0.050 XLM. The harness below models a documented policy locally; it measures no upstream service or actual overcharge.</p>
+
+      <div class="compare-bars">
+        <div class="cbar-row">
+          <div class="cbar-top">
+            <span class="cbar-name">Reference advance maximum fallback</span>
+            <span class="cbar-val risk">1.000 XLM exposed (100%)</span>
+          </div>
+          <div class="cbar-track"><div class="cbar-fill-risk"></div></div>
+        </div>
+        <div class="cbar-row">
+          <div class="cbar-top">
+            <span class="cbar-name">TokenFlow acknowledged batch billing (recorded run)</span>
+            <span class="cbar-val good">0.050 XLM authorized (5.0%) · 0.950 XLM never signed over</span>
+          </div>
+          <div class="cbar-track"><div class="cbar-fill-good" style="width:5.00%"></div></div>
+        </div>
+      </div>
+
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Scenario / Policy</th>
+              <th class="col-num">Runs</th>
+              <th class="col-num">Excess Auth</th>
+              <th class="col-num">Unpaid Tokens</th>
+              <th class="col-num">Median Local</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="col-key">complete / batch</td><td class="col-num">6</td><td class="col-num col-good">0 (0.000 XLM)</td><td class="col-num ">0</td><td class="col-num">15.27 ms</td></tr><tr><td class="col-key">complete / advance</td><td class="col-num">6</td><td class="col-num col-good">0 (0.000 XLM)</td><td class="col-num ">0</td><td class="col-num">10.88 ms</td></tr><tr><td class="col-key">interrupt / batch</td><td class="col-num">6</td><td class="col-num col-good">0 (0.000 XLM)</td><td class="col-num ">0</td><td class="col-num">4.45 ms</td></tr><tr><td class="col-key">interrupt / advance</td><td class="col-num">6</td><td class="col-num col-warn">9,750,000 (0.975 XLM)</td><td class="col-num ">0</td><td class="col-num">5.34 ms</td></tr><tr><td class="col-key">unpaid / batch</td><td class="col-num">6</td><td class="col-num col-good">0 (0.000 XLM)</td><td class="col-num col-warn">25</td><td class="col-num">4.49 ms</td></tr><tr><td class="col-key">unpaid / advance</td><td class="col-num">6</td><td class="col-num col-warn">9,750,000 (0.975 XLM)</td><td class="col-num ">0</td><td class="col-num">5.36 ms</td></tr><tr><td class="col-key">restart / batch</td><td class="col-num">6</td><td class="col-num col-good">0 (0.000 XLM)</td><td class="col-num ">0</td><td class="col-num">21.88 ms</td></tr><tr><td class="col-key">restart / advance</td><td class="col-num">6</td><td class="col-num col-good">0 (0.000 XLM)</td><td class="col-num ">0</td><td class="col-num">14.77 ms</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <details>
+        <summary>Local policy harness · 48 observations (raw aggregate JSON)</summary>
+        <div class="inspect-body">
+          <p class="footnote">Six repeats per policy and scenario. Median local time in milliseconds, excess authorization in stroops, unpaid delivery in tokens. Fees and inference excluded. The interruption case stops at 25 acknowledged tokens, earlier than the 50-token recording.</p>
+          <pre>{
   &quot;complete / batch&quot;: {
     &quot;n&quot;: 6,
     &quot;excess&quot;: &quot;0&quot;,
@@ -318,4 +923,53 @@ Its spirit a spirit, a spirit.</p><details><summary>Inspect unaccepted offer</su
     &quot;unpaid&quot;: 0,
     &quot;medianMs&quot;: 14.77
   }
-}</pre></details></html>
+}</pre>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="sec" id="verify">
+    <div class="panel">
+      <div class="sec-head" style="margin-bottom:18px">
+        <div>
+          <div class="sec-kicker">05 · Independent Verification</div>
+          <h2>Reproduce the receipt offline</h2>
+        </div>
+        <span class="status-chip chip-ok">Node 26.14.0 · Stellar JS SDK 17.5.0</span>
+      </div>
+
+      <div class="term">
+        <div class="term-bar">
+          <div class="term-dots"><i></i><i></i><i></i></div>
+          <span class="mono" style="font-size:11.5px;color:var(--ink-3)">candidate root · zero wallet · offline replay</span>
+        </div>
+        <div class="term-cmd"><span>$</span>(cd verify &amp;&amp; npm ci --ignore-scripts) &amp;&amp; node verify/validate.mjs</div>
+      </div>
+
+      <div class="check-grid">
+        <div class="check-card">
+          <strong>Dual Ed25519 Signatures</strong>
+          <p>Recomputes SHA-256 content digests, token ID bindings, and Soroban channel voucher commitments.</p>
+        </div>
+        <div class="check-card">
+          <strong>Archived RPC Envelopes</strong>
+          <p>Verifies open and close transaction hashes, source signers, and native contract transfer events.</p>
+        </div>
+        <div class="check-card">
+          <strong>Exact Stroop Conservation</strong>
+          <p>Confirms buyer refund, provider payout, zero residual escrow balance, and separate network fees.</p>
+        </div>
+      </div>
+
+      <p class="footnote">Checks signed ACKs, voucher amounts, opening and closing transaction signatures, archived transfers and recorded balance arithmetic. Upload records and original WASM are withheld for build-path privacy. Of the story fees, 0.0057512 XLM is the reported upload fee. An archive alone cannot establish consensus. Explorer links require internet access.</p>
+    </div>
+  </section>
+
+  <footer class="site-foot">
+    <span>TokenFlow · Interruption-safe metered AI inference on Stellar Soroban</span>
+    <span>Static zero-JS replay · CSP default-src &apos;none&apos; · Stellar Testnet only</span>
+  </footer>
+</main>
+</body>
+</html>

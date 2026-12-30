@@ -21,6 +21,7 @@ export async function submit(
     else assert.equal(intent, name)
   }
   const previous = v.get(name)
+  if(process.env.TF_RECEIPT_ONLY==='1')assert(previous&&v.get(name+'-success'))
   const tx = previous
     ? TransactionBuilder.fromXDR(previous, Networks.TESTNET)
     : await prepare()
@@ -32,6 +33,7 @@ export async function submit(
   }
   mark('UNKNOWN')
   let r = await server.getTransaction(id)
+  if(process.env.TF_RECEIPT_ONLY==='1')assert.equal(r.status,'SUCCESS')
   if (r.status === 'NOT_FOUND') {
     const bounds =
       'timeBounds' in tx ? tx.timeBounds : tx.innerTransaction.timeBounds

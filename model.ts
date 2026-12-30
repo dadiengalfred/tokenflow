@@ -3,8 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 export const model =
   '74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db'
-export const tokenizer =
-  'Qwen2.5-0.5B-Instruct-GGUF/Q4_K_M@342d6125bcda31f8bbda5df4a74afcf4b2d8c681'
+export {tokenizer} from './web/lib/protocol.ts'
 export const sha = (x: string | Buffer) =>
   createHash('sha256').update(x).digest('hex')
 export const defaultPrompt =
@@ -46,6 +45,27 @@ export async function reconstruct(ids: number[], text: string) {
     'token reconstruction failed',
   )
 }
+const tokenCache = new Map<string, number[]>()
+
+async function tokenizePrompt(template: string, signal: AbortSignal) {
+  const cached = tokenCache.get(template)
+  if (cached) return cached
+  const input = await (
+    await call(
+      'tokenize',
+      { content: template, add_special: false, parse_special: true },
+      signal,
+    )
+  ).json()
+  assert(Array.isArray(input.tokens))
+  if (tokenCache.size >= 64) {
+    const oldest = tokenCache.keys().next().value
+    if (oldest !== undefined) tokenCache.delete(oldest)
+  }
+  tokenCache.set(template, input.tokens)
+  return input.tokens
+}
+
 export async function generate(
   prompt: string,
   prior: number[],
@@ -60,17 +80,11 @@ export async function generate(
   )
   const template =
     '<|im_start|>user\n' + prompt + '<|im_end|>\n<|im_start|>assistant\n'
-  const input = await (
-    await call(
-      'tokenize',
-      { content: template, add_special: false, parse_special: true },
-      signal,
-    )
-  ).json()
+  const promptTokens = await tokenizePrompt(template, signal)
   const r = await call(
     'completion',
     {
-      prompt: [...input.tokens, ...prior],
+      prompt: [...promptTokens, ...prior],
       n_predict: max,
       temperature: 0,
       stream: true,

@@ -1,195 +1,516 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { PipelineRail } from '../components/PipelineRail'
+import { EscrowMeter } from '../components/EscrowMeter'
+import { TelemetryGrid } from '../components/TelemetryGrid'
+import { ReceiptCard } from '../components/ReceiptCard'
+
+const PRESETS = [
+  {
+    label: 'Lighthouse poem',
+    text: 'Write a lyrical ten-line poem about a lighthouse that dreams of sailing past the moon.',
+  },
+  {
+    label: 'Payment channel',
+    text: 'Explain in four crisp sentences how cumulative off-chain payment vouchers settle on Stellar Soroban.',
+  },
+  {
+    label: 'Streaming haiku',
+    text: 'Write three short haikus about deterministic software that stops safely mid-stream.',
+  },
+] as const
+
+const ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null
+
+function sessionSignature(d: any) {
+  if (!d) return ''
+  const txLen = d.receipt?.tx?.length ?? 0
+  return [
+    d.id ?? '',
+    d.status ?? '',
+    d.running ? '1' : '0',
+    d.cancel ? '1' : '0',
+    d.settling ? '1' : '0',
+    d.generated ?? '',
+    d.n ?? '',
+    d.units ?? '',
+    d.unacknowledged ?? '',
+    d.signed ?? '',
+    d.ack ?? '',
+    d.text?.length ?? 0,
+    d.channel ?? '',
+    txLen,
+    d.receipt?.payout ?? '',
+  ].join('|')
+}
+
+function statusBadgeTone(status: string, hasReceipt: boolean) {
+  if (hasReceipt || status === 'Confirmed' || status === 'Ready') return 'badge-ok'
+  if (status === 'Unknown' || status === 'Refund pending' || status === 'Stopped')
+    return 'badge-warn'
+  if (status.includes('stopped')) return 'badge-danger'
+  return ''
+}
+
 export default function Home() {
-  const [s, set] = useState<any>({}),
-    [error, err] = useState(''),
-    [prompt, P] = useState(
-      'Write a short story about a lighthouse that dreams of sailing. Use four vivid sentences.',
-    ),
-    [mode, M] = useState('qwen'),
-    [budget, B] = useState('1.000')
-  async function call(action?: string) {
+  const [s, setSession] = useState<any>({})
+  const [info, setInfo] = useState<any>(undefined)
+  const [error, setError] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [budget, setBudget] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const posting = useRef(false)
+  const sequence = useRef(0)
+  const initialized = useRef(false)
+  const lastSig = useRef('')
+  const runningRef = useRef(false)
+
+  const fetchInfo = useCallback(async () => {
     try {
-      const r = await fetch('/api/session', {
-        method: action ? 'POST' : 'GET',
-        headers: { 'content-type': 'application/json', 'x-tokenflow': 'local' },
-        body: action
-          ? JSON.stringify({ action, prompt, mode, budget })
-          : undefined,
+      const r = await fetch('/api/info', {
+        headers: { 'x-tokenflow': 'local' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
       })
-      if (r.status === 429 && !action) return
-      if (!r.ok)
-        throw Error(
-          r.status===503?'Local model unavailable. Start llama-server or select the fixture.':r.status === 400
-            ? 'Use a short prompt and a cap from 0.001 to 1.000 XLM.'
-            : 'Session unavailable. Check the current run before retrying.',
-        )
-      const next = await r.json()
-      if(action||next.running)err('')
-      set(next)
-    } catch (e: any) {
-      err(e.message)
+      if (!r.ok) throw Error()
+      const data = await r.json()
+      setInfo((prev: any) =>
+        prev &&
+        prev.ready === data.ready &&
+        prev.build === data.build &&
+        prev.deposit === data.deposit
+          ? prev
+          : data,
+      )
+      if (!initialized.current) {
+        initialized.current = true
+        setBudget((old) => old || data.deposit)
+      }
+    } catch {
+      setInfo(null)
     }
-  }
-  useEffect(() => {
-    call()
-    const t = setInterval(() => call(), 350)
-    return () => clearInterval(t)
   }, [])
+
+  const call = useCallback(
+    async (action?: string, currentPrompt?: string, currentBudget?: string) => {
+      if (posting.current) return
+      const seq = ++sequence.current
+      if (action) {
+        posting.current = true
+        setBusy(true)
+        setError('')
+      }
+      try {
+        const r = await fetch('/api/session', {
+          method: action ? 'POST' : 'GET',
+          headers: { 'content-type': 'application/json', 'x-tokenflow': 'local' },
+          cache: 'no-store',
+          signal: AbortSignal.timeout(8000),
+          body: action
+            ? JSON.stringify({
+                action,
+                prompt: currentPrompt ?? '',
+                mode: 'qwen',
+                budget: currentBudget ?? '',
+              })
+            : undefined,
+        })
+        if (seq !== sequence.current) return
+        if (!r.ok)
+          throw Error(
+            r.status === 503
+              ? 'Local model unavailable. Check the model server.'
+              : r.status === 400
+                ? 'Use a short prompt and a cap within the displayed limits.'
+                : r.status === 409
+                  ? 'Another session is active or still settling.'
+                  : 'Session unavailable. Check the original run before retrying.',
+          )
+        const data = await r.json()
+        if (seq !== sequence.current) return
+        if (action || data.running) setError('')
+        runningRef.current = Boolean(data.running)
+        const sig = sessionSignature(data)
+        if (sig !== lastSig.current) {
+          lastSig.current = sig
+          setSession(data)
+        }
+      } catch (e) {
+        if (seq === sequence.current)
+          setError(e instanceof Error ? e.message : 'Connection lost.')
+      } finally {
+        if (action) {
+          posting.current = false
+          setBusy(false)
+        }
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    let done = false
+    let timer: ReturnType<typeof setTimeout>
+
+    const schedule = () => {
+      if (done) return
+      const delay = document.hidden ? 4000 : runningRef.current ? 200 : 1200
+      timer = setTimeout(poll, delay)
+    }
+
+    const poll = async () => {
+      if (!document.hidden || runningRef.current) {
+        await call()
+      }
+      schedule()
+    }
+
+    const onVisibility = () => {
+      if (!document.hidden) {
+        clearTimeout(timer)
+        poll()
+      }
+    }
+
+    poll()
+    fetchInfo()
+    const infoInterval = setInterval(fetchInfo, 10000)
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      done = true
+      clearTimeout(timer)
+      clearInterval(infoInterval)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [call, fetchInfo])
+
   useEffect(() => {
     if (s.id) {
-      P(s.prompt)
-      M(s.mode)
-      B(s.budget)
+      setPrompt(s.prompt)
+      setBudget(s.budget)
+      initialized.current = true
     }
-  }, [s.id])
-  const locked = s.running || (s.id && !s.receipt)
+  }, [s.id, s.prompt, s.budget])
+
+  const locked = Boolean(s.running || (s.id && !s.receipt))
+  const promptSize = ENCODER ? ENCODER.encode(prompt).length : prompt.length
+  const maxBytes = info?.promptBytes ?? 512
+  const valid =
+    Boolean(info?.ready) && Boolean(prompt.trim()) && promptSize <= maxBytes
+  const unit = info?.currency
+  const status = s.status || 'Connecting'
+  const badgeTone = statusBadgeTone(status, Boolean(s.receipt))
+
+  const handleAction = () => {
+    const action = s.running ? 'stop' : locked ? 'resume' : 'start'
+    call(action, prompt, budget)
+  }
+
   return (
-    <main className="max-w-6xl mx-auto px-6">
-      <header className="flex items-center justify-between py-6 border-b border-stone-300">
-        <strong className="text-2xl tracking-tight">
-          <b>↗</b> TokenFlow
-        </strong>
-        <span className="badge">● STELLAR TESTNET</span>
-      </header>
-      <h1 className="text-4xl tracking-tight mt-9 mb-2 font-medium">
-        Stop the story. Settle the last ACK.
-      </h1>
-      <p className="text-stone-600 mb-7">
-        The local buyer checks batches of up to 25 before signing. Only acknowledged batches
-        count toward payment.
-      </p>
-      <section className="grid md:grid-cols-[350px_1fr] gap-5">
-        <article>
-          <h2>Session setup</h2>{s.id&&<small>Run {s.id.slice(0,8)} · {s.budget} XLM cap · 1 XLM deposit</small>}
-          <fieldset disabled={!!locked}>
-            <label>
-              Source
-              <select value={mode} onChange={(e) => M(e.target.value)}>
-                <option value="qwen">Qwen 2.5 · 0.5B / Local CPU</option>
-                <option value="normal">Fixture · deterministic demo</option>
-              </select>
-            </label>
-            <label>
-              Prompt
-              <textarea
-                disabled={mode === 'normal'}
-                rows={4}
-                maxLength={512}
-                value={mode === 'normal' ? 'Fixed Unicode fixture' : prompt}
-                onChange={(e) => P(e.target.value)}
+    <div className="min-h-[100dvh] flex flex-col">
+      {/* Topbar */}
+      <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#08090a]/85 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-5 sm:px-6 h-14 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex-none">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M2.5 4.25h11M2.5 8h7.5M2.5 11.75h4.5"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+                <circle cx="12.5" cy="10.75" r="2.25" fill="currentColor" />
+              </svg>
+            </div>
+            <strong className="text-[15px] font-semibold tracking-tight text-zinc-100">
+              TokenFlow
+            </strong>
+            <span className="hidden sm:inline text-zinc-600 font-mono text-xs">/</span>
+            <span className="hidden sm:inline text-xs font-mono text-zinc-400 truncate">
+              Supervised Local Session
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="badge uppercase">
+              <span
+                className={
+                  'w-1.5 h-1.5 rounded-full ' +
+                  (info?.ready ? 'bg-emerald-400' : 'bg-amber-400')
+                }
               />
-            </label>
-            <label>
-              Spend cap · test XLM
-              <input value={budget} onChange={(e) => B(e.target.value)} />
-            </label>
-          </fieldset>
-          <p className="text-sm my-4 text-stone-600">
-            Deposit 1 test XLM. Automatically sign verified batches at 0.001 XLM
-            per {mode === 'qwen' ? 'output token' : 'fixture unit'}. Fees are
-            separate.
-          </p>
-          <button
-            className={s.running?'stop':''} disabled={!s.status || (s.running&&(s.cancel||s.settling))}
-            onClick={() =>
-              call(s.running ? 'stop' : locked ? 'resume' : 'start')
-            }
-          >
-            {s.running
-              ? s.settling?'Checking settlement…':s.cancel
-                ? 'Stopping…'
-                : 'Cancel output & settle'
-              : locked
-                ? 'Reconcile original run'
-                : 'Fund & start  ↗'}
-          </button>
-          {error && (
-            <p role="alert" className="mt-4 text-red-800">
-              {error}
-            </p>
-          )}
-        </article>
-        <article className="flex flex-col">
-          <div className="flex justify-between items-center">
-            <h2>{s.mode === 'normal' ? 'Fixture output' : 'Model response'}</h2>
-            <span role="status" className="badge">{s.status || 'Connecting'}</span>
-          </div>
-          <div className="flex-1 py-6 leading-7 whitespace-pre-wrap break-words min-h-44">
-            {s.text || (
-              <span className="text-stone-500">
-                {s.running
-                  ? 'Waiting for the first batch…'
-                  : 'Output will appear here.'}
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 border-t pt-5 gap-3">
-            {[
-              [s.mode==='normal'?'Fixture units':'Generated tokens',s.generated||0],
-              ['Received', s.n || 0],
-              ['Acknowledged',s.units||0],
-              ['Unacknowledged',Math.max(0,(s.n||0)-(s.units||0))],
-              ['Signed · XLM', s.signed || '0.000'],
-              ['Accepted · XLM', s.ack || '0.000'],
-            ].map(([l, v]) => (
-              <div key={l}>
-                <small>{l}</small>
-                <div className="text-2xl tabular-nums">{v}</div>
-              </div>
-            ))}
-          </div>
-          {s.receipt ? (
-            <div className="receipt">
-              <strong>Verified settlement · test XLM</strong>
-              <p>
-                Paid {s.receipt.payout} · Refunded {s.receipt.refund} · Fees{' '}
-                {s.receipt.fees}
-              </p>
-              {s.receipt.tx.map((x: any) => (
-                <a
-                  className="underline mr-4"
-                  key={x.id}
-                  href={'https://stellar.expert/explorer/testnet/tx/' + x.id}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Ledger {x.ledger} ↗
-                </a>
-              ))}
-            </div>
-          ) : (
-            <p className="receipt">
-              {s.status === 'Unknown'
-                ? 'Confirmation missing. Reconcile the original transaction.'
-                : 'Waiting for confirmed transfers.'}
-            </p>
-          )}
-        </article>
-      </section>
-      <article className="my-5">
-        <h2>Interruption after 25 tokens</h2>
-        <p className="text-sm my-2">
-          Recorded testnet run · 1 XLM maximum · authorization held when the
-          next batch stops
-        </p>
-        <div className="grid md:grid-cols-2 gap-6 mt-4">
-          <div>
-            Advance policy harness · 1.000 XLM
-            <div className="h-2 rounded bg-stone-400 mt-2" />
-          </div>
-          <div>
-            <a
-              className="underline"
-              href="https://stellar.expert/explorer/testnet/tx/6ea0e0ade9af5b4bb61c06d1c49d73ca6cc418d0542f4b87f63ced84d08ccccb"
-            >
-              TokenFlow · 0.025 XLM ↗
-            </a>
-            <div className="h-2 rounded bg-stone-200 mt-2">
-              <div className="bg-teal-700 h-2 rounded w-[2.5%]" />
-            </div>
+              {info?.network || 'Connecting'}
+            </span>
           </div>
         </div>
-      </article>
-    </main>
+      </header>
+
+      <main className="max-w-6xl w-full mx-auto px-5 sm:px-6 pt-8 pb-14 flex-1">
+        {/* Hero Header */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
+          <div>
+            <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-widest text-emerald-400 mb-2">
+              <span>Batch-Acknowledged Inference</span>
+              {s.id ? (
+                <span className="text-zinc-500">· Run {s.id.slice(0, 8)}</span>
+              ) : null}
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-zinc-100 leading-tight">
+              Pay for the output you accept.
+            </h1>
+          </div>
+          {info ? (
+            <p className="text-sm text-zinc-400 max-w-md md:text-right leading-relaxed">
+              First check at <span className="font-mono text-zinc-200">{info.firstBatch}</span> tokens,
+              then batches up to <span className="font-mono text-zinc-200">{info.maxBatch}</span>.
+              Only acknowledged output settles on chain.
+            </p>
+          ) : null}
+        </div>
+
+        {/* Settlement Pipeline */}
+        <PipelineRail
+          status={status}
+          running={Boolean(s.running)}
+          hasReceipt={Boolean(s.receipt)}
+        />
+
+        {/* Workspace Grid */}
+        <section className="grid lg:grid-cols-[370px_minmax(0,1fr)] gap-5 items-start">
+          {/* Left Control Panel */}
+          <article className="tf-panel p-5 sm:p-6">
+            <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08]">
+              <h2 className="text-sm font-mono uppercase tracking-wider text-zinc-200 font-semibold">
+                Session setup
+              </h2>
+              {s.id ? (
+                <small className="font-mono text-[11px] text-zinc-400">
+                  Run {s.id.slice(0, 8)} · {s.budget} {unit} cap
+                </small>
+              ) : null}
+            </div>
+
+            {/* Model Provider Status Card */}
+            <div className="tf-inset p-3.5 my-4">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <small className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+                  Local model
+                </small>
+                <small
+                  role="status"
+                  className={
+                    'inline-flex items-center gap-1.5 text-[11px] font-mono ' +
+                    (info?.ready
+                      ? 'text-emerald-400'
+                      : info === undefined
+                        ? 'text-zinc-400'
+                        : 'text-amber-400')
+                  }
+                >
+                  <span
+                    className={
+                      'w-1.5 h-1.5 rounded-full ' +
+                      (info?.ready
+                        ? 'bg-emerald-400'
+                        : info === undefined
+                          ? 'bg-zinc-500'
+                          : 'bg-amber-400')
+                    }
+                  />
+                  {info?.ready
+                    ? 'Online · ' + info.build
+                    : info === undefined
+                      ? 'Connecting…'
+                      : 'Model unavailable'}
+                </small>
+              </div>
+              <div className="text-sm font-mono font-medium text-zinc-100 break-words">
+                {info?.model || '—'}
+              </div>
+            </div>
+
+            <fieldset disabled={locked || busy} className="space-y-4">
+              <label className="block">
+                <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
+                  <span>Prompt</span>
+                  <span
+                    className={
+                      'font-mono text-[11px] tf-num ' +
+                      (promptSize > maxBytes ? 'text-red-400' : 'text-zinc-500')
+                    }
+                  >
+                    {promptSize}/{maxBytes} B
+                  </span>
+                </div>
+                <textarea
+                  className="tf-field resize-y min-h-[104px]"
+                  rows={4}
+                  maxLength={info?.promptBytes}
+                  value={prompt}
+                  placeholder="Enter your prompt or pick a preset below"
+                  onChange={(e) => setPrompt(e.target.value)}
+                />
+              </label>
+
+              {/* Accessible non-button preset chips (preserves single <button> contract) */}
+              <div className="flex flex-wrap gap-1.5" aria-label="Prompt presets">
+                {PRESETS.map((preset) => (
+                  <span
+                    key={preset.label}
+                    role="button"
+                    tabIndex={locked || busy ? -1 : 0}
+                    className={'chip' + (locked || busy ? ' chip-disabled' : '')}
+                    onClick={() => {
+                      if (!locked && !busy) setPrompt(preset.text)
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.key === 'Enter' || e.key === ' ') && !locked && !busy) {
+                        e.preventDefault()
+                        setPrompt(preset.text)
+                      }
+                    }}
+                  >
+                    {preset.label}
+                  </span>
+                ))}
+              </div>
+
+              <label className="block">
+                <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
+                  <span>Spend cap · {unit}</span>
+                  <span className="font-mono text-[11px] text-zinc-500">
+                    0.001 – {info?.deposit || '1.000'}
+                  </span>
+                </div>
+                <input
+                  className="tf-field font-mono tf-num"
+                  inputMode="decimal"
+                  value={budget}
+                  onChange={(e) => setBudget(e.target.value)}
+                />
+              </label>
+            </fieldset>
+
+            {info ? (
+              <p className="text-xs my-4 text-zinc-400 leading-relaxed border-l-2 border-white/10 pl-3">
+                Deposit <span className="font-mono text-zinc-200">{info.deposit} {unit}</span>.
+                Automatically sign verified batches at{' '}
+                <span className="font-mono text-zinc-200">{info.price} {unit}</span> per output token.
+                Network fees are separate and can exceed the deposit.
+              </p>
+            ) : null}
+
+            <button
+              type="button"
+              className={`tf-btn${s.running ? ' stop' : ''}`}
+              disabled={
+                busy ||
+                !s.status ||
+                (!locked && !valid) ||
+                Boolean(s.running && (s.cancel || s.settling))
+              }
+              onClick={handleAction}
+            >
+              {busy
+                ? 'Checking…'
+                : s.running
+                  ? s.settling
+                    ? 'Checking settlement…'
+                    : s.cancel
+                      ? 'Stopping…'
+                      : 'Cancel output & settle'
+                  : locked
+                    ? 'Reconcile original run'
+                    : 'Fund & start'}
+            </button>
+
+            {error ? (
+              <p
+                role="alert"
+                className="mt-4 px-3.5 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-300 leading-relaxed"
+              >
+                {error}
+              </p>
+            ) : null}
+          </article>
+
+          {/* Right Live Stream & Settlement Console */}
+          <article className="tf-panel-elevated p-5 sm:p-6 flex flex-col min-w-0">
+            <div className="flex flex-wrap gap-2 justify-between items-center pb-3.5 border-b border-white/[0.08]">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-sm font-mono uppercase tracking-wider text-zinc-200 font-semibold">
+                  Model response
+                </h2>
+                {s.running ? (
+                  <span className="text-[11px] font-mono text-emerald-400">
+                    live stream
+                  </span>
+                ) : null}
+              </div>
+              <span role="status" className={`badge ${badgeTone}`}>
+                {status}
+              </span>
+            </div>
+
+            {/* Stream Output Terminal */}
+            <div className="my-4 rounded-xl bg-[#07080a] border border-white/[0.07] p-4 sm:p-5 min-h-[210px] flex-1 font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words text-zinc-100">
+              {s.text ? (
+                <>
+                  {s.text}
+                  {s.running && !s.settling ? <span className="tf-cursor" aria-hidden="true" /> : null}
+                </>
+              ) : (
+                <span className="text-zinc-500">
+                  {s.running
+                    ? status === 'Generating'
+                      ? 'Generating the first batch…'
+                      : status + '…'
+                    : s.id
+                      ? 'No output received.'
+                      : 'Output will appear here as verified token batches arrive.'}
+                </span>
+              )}
+            </div>
+
+            {/* Telemetry Grid (preserves exact .tabular-nums indices for browser.mjs) */}
+            <TelemetryGrid
+              generated={s.generated}
+              received={s.n}
+              acknowledged={s.units}
+              unacknowledged={s.unacknowledged}
+              signed={s.signed}
+              accepted={s.ack}
+              unit={unit}
+            />
+
+            {/* Real-time Escrow Authorization Bar */}
+            <EscrowMeter
+              deposit={info?.deposit}
+              budget={s.budget || budget}
+              signed={s.signed}
+              accepted={s.ack}
+              unit={unit}
+            />
+
+            {/* Verified Settlement Receipt & Channel Link */}
+            <ReceiptCard
+              receipt={s.receipt}
+              sessionId={s.id}
+              status={status}
+              unit={unit}
+              channel={s.channel}
+              channelUrl={s.channelUrl}
+            />
+          </article>
+        </section>
+      </main>
+    </div>
   )
 }

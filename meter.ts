@@ -156,7 +156,7 @@ function open(path: string, t: Terms) {
       t.limit > 0 &&
       BigInt(t.limit) * 10000n <= deposit,
   )
-  assert(Number.isSafeInteger(t.count) && t.count > 0 && t.count <= 40)
+  assert(Number.isSafeInteger(t.count) && t.count > 0 && t.count <= (t.inference ? 41 : 40))
   const db = new DatabaseSync(path)
   db.exec(
     'PRAGMA journal_mode=WAL;PRAGMA synchronous=FULL;PRAGMA fullfsync=ON;PRAGMA busy_timeout=5000;CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY CHECK(id=1),terms TEXT NOT NULL)',

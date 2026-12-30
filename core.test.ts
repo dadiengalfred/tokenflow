@@ -212,3 +212,18 @@ test('expired missing transaction cannot be replaced or resubmitted',async()=>{
  expect(prepare).not.toHaveBeenCalled()
  }finally{lookup.mockRestore();send.mockRestore()}
 })
+
+test('short first batch reaches the entire cap without losing final tokens', () => {
+  const { dir, t, k } = setup()
+  const terms = { ...t, count: 41, inference: { model, tokenizer, promptHash: sha('test'), price: '10000' } }
+  const m = meter(dir + '/short-first', terms)
+  const c = client(dir + '/short-client', terms, k)
+  let remaining = t.limit
+  for (let i = 1; remaining; i++) {
+    const units = Math.min(i === 1 ? 6 : 25, remaining)
+    const batch = m.offer(i, { text: 'a'.repeat(units), ids: Array(units).fill(64), eof: false })
+    m.ack(c.sign(batch))
+    remaining -= units
+  }
+  expect(m.status()).toMatchObject({ state: 'CAP', i: 41, total: '10000000' })
+})

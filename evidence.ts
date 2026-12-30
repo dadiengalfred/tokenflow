@@ -149,7 +149,7 @@ for (const file of readdirSync('evidence').filter((n) =>
   assert.deepEqual(r.events, [
     [r.from, r.terms.channel, String(deposit)],
     ...(total ? [[r.terms.channel, r.terms.recipient, r.amount]] : []),
-    [r.terms.channel, r.from, r.refund],
+    ...(BigInt(r.refund)>0n ? [[r.terms.channel, r.from, r.refund]] : []),
   ])
   manifest.push({
     file,
