@@ -91,7 +91,7 @@
     "web/pages/_app.tsx": "afde4b34a057475044a65f1aea88557745fba00e61a0efbd9feca2a7ef379642",
     "web/pages/api/info.ts": "0c89a901b28eb1cb631a10555758af5d62c0151bde5c7d3ce6420109e6590d8c",
     "web/pages/api/session.ts": "5f7f80e40c423a412c2b7aff1f62d4bce924f36ed895d91e807e0c7dcbcb8611",
-    "web/pages/dashboard.tsx": "6e0f427c0df8239118775bdac0477cc8a1000ff1acae1f5488af54f118200d42",
+    "web/pages/dashboard.tsx": "3ae7d80819c87480b1ab50d417df429206c29b716e17accec7ebddd1b9c12a9d",
     "web/pages/index.tsx": "c24da0e341577e23261e1dbe239a59db3c2f04febd256b9a3ba73778f2718ccd",
     "web/pages/style.css": "ed3bf47faf71ec007e4a1aba86b326992393c6f40d5e363fc3d85ae2ed2b4474",
     "web/postcss.config.js": "8f0ba0120cef42670584d79946b78717a975fdb5e20728790718317a8b1c735e",

@@ -854,26 +854,23 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="flex-1 min-h-0 flex flex-col">
-              {/* Clean Scrollable Chat Conversation (Telemetry & Settlement live on the Right Pane!) */}
-              <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-6">
-                <div className="max-w-[700px] mx-auto space-y-5">
-                  {/* User Prompt Message Bubble */}
-                  <div className="flex justify-end">
-                    <div className="max-w-[86%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.08] border border-white/[0.12] text-sm text-white leading-relaxed">
+              {/* Full-width Scrollable Chat Conversation: User Prompt on Left, AI Response on Right */}
+              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-5">
+                <div className="w-full space-y-4">
+                  {/* User Prompt Message Bubble — LEFT aligned */}
+                  <div className="flex justify-start">
+                    <div className="max-w-[82%] rounded-2xl rounded-tl-sm px-4 py-3 bg-white/[0.08] border border-white/[0.12] text-sm text-white leading-relaxed">
                       <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
-                        <span className="truncate">RUN {s.id.slice(0, 8)}</span>
+                        <span className="truncate">YOU · RUN {s.id.slice(0, 8)}</span>
                         <span className="whitespace-nowrap">CAP {s.budget} {unit}</span>
                       </div>
                       <p className="whitespace-pre-wrap break-words">{s.prompt}</p>
                     </div>
                   </div>
 
-                  {/* Assistant Generated Output Bubble */}
-                  <div className="flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-white/[0.08] border border-white/[0.16] grid place-items-center text-white flex-none mt-0.5">
-                      <DiamondMark className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm bg-[#0d0f14] border border-white/[0.09] p-4 sm:p-5">
+                  {/* Assistant Generated Output — RIGHT aligned, filling the full section */}
+                  <div className="flex items-start justify-end gap-3 w-full">
+                    <div className="flex-1 min-w-0 rounded-2xl rounded-tr-sm bg-[#0d0f14] border border-white/[0.09] p-4 sm:p-5">
                       <div className="flex items-center justify-between gap-2 mb-3">
                         <span
                           title={modelDisplay}
@@ -905,7 +902,7 @@ export default function DashboardPage() {
                         ) : null}
                       </div>
 
-                      <div className="rounded-xl bg-[#060709] border border-white/[0.06] p-4 sm:p-5 min-h-[240px] font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words text-zinc-100">
+                      <div className="w-full rounded-xl bg-[#060709] border border-white/[0.06] p-4 sm:p-5 min-h-[300px] font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words text-zinc-100">
                         {s.text ? (
                           <>
                             {s.text}
@@ -924,13 +921,16 @@ export default function DashboardPage() {
                         )}
                       </div>
                     </div>
+                    <div className="w-8 h-8 rounded-xl bg-white/[0.08] border border-white/[0.16] grid place-items-center text-white flex-none mt-0.5">
+                      <DiamondMark className="w-4 h-4" />
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Pinned Bottom Composer Bar */}
-              <div className="flex-none px-5 sm:px-7 pb-4 pt-2 border-t border-white/[0.06] bg-[#0a0b0f]/92 backdrop-blur-md">
-                <div className="max-w-[700px] mx-auto">
+              {/* Pinned Full-Width Bottom Composer Bar */}
+              <div className="flex-none px-4 sm:px-6 pb-4 pt-2 border-t border-white/[0.06] bg-[#0a0b0f]/92 backdrop-blur-md">
+                <div className="w-full">
                   {error ? (
                     <p
                       role="alert"
