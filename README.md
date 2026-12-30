@@ -4,7 +4,7 @@
 
 **What should an AI provider collect when the user stops a response?** TokenFlow lets the buyer authorize small batches of verified output. A Stellar payment channel holds the deposit while the response streams. The merchant settles the latest accepted total and the buyer recovers the balance.
 
-[Try the no-wallet recording](https://dadiengalfred.github.io/tokenflow/) · [See the dashboard](#9-dashboard-walkthrough) · [Check the math](#4-payment-math-and-verification) · [Verify the archive](#10-quickstart-offline-verification--live-reproduction)
+[Watch the recording without a wallet](https://dadiengalfred.github.io/tokenflow/) · [See the dashboard](#9-dashboard-walkthrough) · [Check the math](#4-payment-math-and-verification) · [Verify the archive](#10-quickstart-offline-verification--live-reproduction)
 
 **Stellar testnet only.** The banner shows a [Qwen cancellation](https://stellar.expert/explorer/testnet/tx/0f4a6622f1772d173e5109a4fa83ff64d8869dcebb61af446d5d1748f13367a5). The public recording shows a separate session with 68 generated tokens and 50 acknowledged. Network fees are additional in both cases.
 
@@ -16,12 +16,12 @@
 2. [System architecture](#2-system-architecture)
 3. [Browser acknowledgment](#3-browser-acknowledgment)
 4. [Payment math and verification](#4-payment-math-and-verification)
-   - [Price, cap and batch size](#41-price-cap-and-batch-size)
-   - [Payout, refund and account balances](#42-payout-refund-and-account-balances)
-   - [What the one-batch bound covers](#43-what-the-one-batch-bound-covers)
-   - [What the two signatures cover](#44-what-the-two-signatures-cover)
-   - [Model token accounting](#45-count-model-tokens-across-stream-boundaries)
-   - [Watcher deadlines](#46-unilateral-close-and-watcher-deadlines)
+   * [Price, cap and batch size](#41-price-cap-and-batch-size)
+   * [Payout, refund and account balances](#42-payout-refund-and-account-balances)
+   * [What the limit of one batch covers](#43-what-the-limit-of-one-batch-covers)
+   * [What the two signatures cover](#44-what-the-two-signatures-cover)
+   * [Model token accounting](#45-count-model-tokens-across-stream-boundaries)
+   * [Watcher deadlines](#46-unilateral-close-and-watcher-deadlines)
 5. [Session state and recovery](#5-session-state-and-recovery)
 6. [Policy benchmarks](#6-policy-benchmarks)
 7. [Testnet receipts](#7-testnet-receipts)
@@ -41,7 +41,7 @@ Suppose a buyer reserves 1 test XLM and stops after accepting 50 tokens worth 0.
 | Pay only at completion | No interim voucher | The provider may have delivered the entire response without a claim. |
 | TokenFlow | A cumulative voucher for 0.050 | Up to one delivered batch awaits approval. Remote computation can run further ahead. |
 
-TokenFlow uses Stellar’s experimental one-way channel for escrow and settlement. The application measures output, validates the content and stores signed acknowledgments off-chain. This keeps per-token transactions off the ledger. The price applies to **accepted output**. A model provider’s own invoice is separate.
+TokenFlow uses Stellar’s experimental unidirectional channel for escrow and settlement. The application measures output, validates the content and stores signed acknowledgments locally. Individual tokens require no ledger transactions. The price applies to **accepted output**. A model provider’s own invoice is separate.
 
 ## 2. System Architecture
 
@@ -67,10 +67,9 @@ flowchart TD
 |---|---|---|
 | **Escrow & Monetary Voucher Enforcement** | Stellar Soroban (`one-way-channel`) + `@stellar/mpp` + `@stellar/stellar-sdk` | Holds escrowed native XLM, verifies cumulative Ed25519 channel commitments, enforces cooperative close, unilateral close waiting period, and refund. |
 | **Inference Metering & Application Protocol** | **TokenFlow** (`meter.ts`, `api.ts`, `model.ts`, `rail.ts`) | Canonical billable units, batch sizing ($6 \to 25$), content SHA-256 binding, dual signatures, HTTP 402 MPP challenge/credential binding, durable monotonic SQLite WAL state. |
-| **Safety, Isolation & Recovery** | **TokenFlow** (`boundary.ts`, `journal.ts`, `vault.ts`, `watch.ts`, `delivery.ts`) | Process-isolated `--permission` signature verifier, pre-broadcast XDR journaling, exclusive SQLite run locks, AES-256-GCM role key wrapping, browser display approval, offline watcher. |
-| **Independent Audit & Presentation** | **TokenFlow** (`verify/validate.mjs`, `viewer.py`, `web/`) | Zero-wallet offline proof verification, dark monochrome landing page & proof explorer (`/`), 3-pane dual-mode dashboard (`/dashboard`), zero-JS static replay (`static/index.html`). |
+| **Safety, Isolation & Recovery** | **TokenFlow** (`boundary.ts`, `journal.ts`, `vault.ts`, `watch.ts`, `delivery.ts`) | Signature verification in a separate process with `--permission`, XDR journaling before broadcast, exclusive SQLite run locks, AES-256-GCM role key wrapping, browser display approval, offline watcher. |
+| **Independent Audit & Presentation** | **TokenFlow** (`verify/validate.mjs`, `viewer.py`, `web/`) | Offline proof verification without a wallet, dark monochrome landing page & proof explorer (`/`), dashboard with three panes (`/dashboard`), static replay without JavaScript (`static/index.html`). |
 
----
 
 ## 3. Browser acknowledgment
 
@@ -165,7 +164,7 @@ Let $m$ be the last consecutively accepted, verified batch after reconciliation.
 U=\sum_{j=1}^{m}u_j, \qquad P=A_m=pU, \qquad R=D-P, \qquad D-P-R=0
 ```
 
-**Unused budget and refund answer different questions.** In the [Qwen cancellation](https://stellar.expert/explorer/testnet/tx/0f4a6622f1772d173e5109a4fa83ff64d8869dcebb61af446d5d1748f13367a5), the client accepted 6 of 31 delivered tokens with a 40-token limit.
+**Unused budget and refund answer different questions.** In the [Qwen cancellation](https://stellar.expert/explorer/testnet/tx/0f4a6622f1772d173e5109a4fa83ff64d8869dcebb61af446d5d1748f13367a5), the client accepted 6 of 31 delivered tokens with a limit of 40 tokens.
 
 | Calculation | Test XLM |
 |---|---:|
@@ -174,7 +173,7 @@ U=\sum_{j=1}^{m}u_j, \qquad P=A_m=pU, \qquad R=D-P, \qquad D-P-R=0
 | Unused inference budget, 0.040 − 0.006 | 0.034 |
 | Refund from escrow, 1.000 − 0.006 | **0.994** |
 
-At zero accepted tokens the full deposit returns after a successful refund. At the full 1,000-token limit the payout can consume the entire deposit. A zero transfer can be absent from the event log.
+At zero accepted tokens the full deposit returns after a successful refund. At the full limit of 1,000 tokens the payout can consume the entire deposit. A zero transfer can be absent from the event log.
 
 #### Check the account balances after fees
 
@@ -202,9 +201,9 @@ The [story receipt](evidence/44363a3e-542d-4fba-a0f6-fa3730c3343e.json) and [bat
 | 2 | 25 | 250,000 | 500,000 |
 | 3, interrupted | 18 | 0 | 500,000 |
 
-The buyer recovered **9,500,000 stroops**. The merchant balance rose by 470,877 stroops after the 29,123-stroop close fee. Reported fees were 57,512 for upload, 231,666 for open and 29,123 for close, totaling **318,301 stroops**. The public archive omits the upload envelope.
+The buyer recovered **9,500,000 stroops**. The merchant balance rose by 470,877 stroops after the close fee of 29,123 stroops. Reported fees were 57,512 for upload, 231,666 for open and 29,123 for close, totaling **318,301 stroops**. The public archive omits the upload envelope.
 
-### 4.3 What the one-batch bound covers
+### 4.3 What the limit of one batch covers
 
 Separate the model’s generated count $G$, the application’s delivered count $H$ and the accepted count $U$ at the same interruption. When all three are observable,
 
@@ -234,7 +233,7 @@ Browser approval, signing, merchant acceptance and settlement are distinct event
 
 ### 4.4 What the two signatures cover
 
-Each accepted batch has a content-bound acknowledgment and a monetary voucher. The application checks the content. The channel contract checks the payment commitment. Both use the buyer’s dedicated Ed25519 commitment key.
+Each accepted batch has an acknowledgment bound to its content and a monetary voucher. The application checks the content. The channel contract checks the payment commitment. Both use the buyer’s dedicated Ed25519 commitment key.
 
 #### Content and token evidence
 
@@ -264,7 +263,7 @@ The terms bind the request and session to the channel, recipient, signer, token 
 
 | Key | Value |
 |---|---|
-| `amount` | Signed 128-bit integer containing the cumulative stroop amount |
+| `amount` | Signed integer of 128 bits containing the cumulative stroop amount |
 | `channel` | Soroban address for this channel |
 | `domain` | Symbol `chancmmt` |
 | `network` | SHA-256 of the Stellar testnet network passphrase |
@@ -282,8 +281,8 @@ The worker compares the commitment bytes with the simulated contract call `prepa
 
 [model.ts](model.ts) counts **model records**, independent of how the transport splits the text.
 
-- **Qwen** returns token IDs from llama.cpp with `return_tokens` enabled. The client checks ID bounds, detokenizes the sequence and compares the reconstructed text with the delivered text.
-- **NVIDIA** streams content records with `logprobs` and final usage enabled. A record carries its original byte array. A network event can contain zero, one or many token records. The model descriptor binds provider, returned model name and a hash of the response ID.
+* **Qwen** returns token IDs from llama.cpp with `return_tokens` enabled. The client checks ID bounds, detokenizes the sequence and compares the reconstructed text with the delivered text.
+* **NVIDIA** streams content records with `logprobs` and final usage enabled. A record carries its original byte array. A network event can contain zero, one or many token records. The model descriptor binds provider, returned model name and a hash of the response ID.
 
 For NVIDIA batch $k$, the signed offset counts preceding tokens. Its size counts byte **arrays**, independent of how many bytes each token contains.
 
@@ -301,7 +300,7 @@ Here $s=1$ only for a validated empty NVIDIA stop record. It reconciles usage an
 
 ### 4.6 Unilateral close and watcher deadlines
 
-The buyer can initiate close with `close_start`. A separate [watcher](watch.ts) in the offline fixture attempts to settle the highest durable voucher before the refund becomes eligible. The deadline uses ledger numbers, independent of wall-clock estimates.
+The buyer can initiate close with `close_start`. A separate [watcher](watch.ts) in the offline fixture attempts to settle the highest durable voucher before the refund becomes eligible. The deadline uses ledger numbers, independent of clock estimates.
 
 ```math
 \ell_{\mathrm{due}}=\ell_{\mathrm{start}}+W, \qquad
@@ -315,28 +314,27 @@ The buyer can initiate close with `close_start`. A separate [watcher](watch.ts) 
 | Refund becomes eligible | 6,506,650 | Start plus 16 |
 | Buyer receives refund | 6,506,652 | 2 ledgers after eligibility |
 
-This fixture demonstrates a successful recovery. Dashboard sessions have no independent always-on watcher. Process failure or congestion can still cause the merchant to miss the deadline.
+This fixture demonstrates a successful recovery. Dashboard sessions have no independent watcher running continuously. Process failure or congestion can still cause the merchant to miss the deadline.
 
----
 
 ## 5. Session state and recovery
 
 ### Merchant state
 
-[The gateway](meter.ts) uses SQLite WAL, a unique outstanding-offer index and a transaction that rechecks the current revision before committing. A repeated valid ACK returns the original receipt. A conflicting ACK cannot advance the same batch twice.
+[The gateway](meter.ts) uses SQLite WAL, a unique index for outstanding offers and a transaction that rechecks the current revision before committing. A repeated valid ACK returns the original receipt. A conflicting ACK cannot advance the same batch twice.
 
 ```mermaid
 stateDiagram-v2
     [*] --> ACTIVE : Channel Opened (i=0, total=0, rev=0)
 
     ACTIVE --> ACTIVE : offer(i+1) persisted (a IS NULL, unique outstanding)
-    ACTIVE --> ACTIVE : ack(i+1) verified — i=i+1, total=A_(i+1), rev=rev+1
+    ACTIVE --> ACTIVE : ack(i+1) verified, i=i+1, total=A_(i+1), rev=rev+1
 
     ACTIVE --> COMPLETE : ack hits eof == true or i == count
     ACTIVE --> CAP : ack hits A_i == limit * 10000
     ACTIVE --> CANCELLED : User / browser cancel before ACK
-    ACTIVE --> DISCONNECTED : HTTP response stream severed mid-batch
-    ACTIVE --> CLOSING : On-chain CloseEffectiveAtLedger detected
+    ACTIVE --> DISCONNECTED : HTTP response stream interrupted during a batch
+    ACTIVE --> CLOSING : Stellar CloseEffectiveAtLedger detected
     ACTIVE --> PROVIDER_ERROR : Upstream inference error / malformed logprobs
     ACTIVE --> EOF : Provider returns 0 tokens
 
@@ -366,7 +364,6 @@ flowchart TD
     POLL -->|"Timeout / FAILED"| HALT["Fail Safe: Retain Journal<br/>Resume Same UUID Only"]
 ```
 
----
 
 ## 6. Policy benchmarks
 
@@ -376,14 +373,14 @@ flowchart TD
 
 ```mermaid
 xychart-beta
-    title "Excess Buyer Authorization on Interruption (XLM — Lower is Better)"
+    title "Excess Buyer Authorization on Interruption (XLM, lower is better)"
     x-axis ["Complete", "Interrupt @ 25 tok", "ACK Withheld", "SQLite Restart"]
     y-axis "Excess Authorization (XLM)" 0 --> 1.05
     bar [0.000, 0.975, 0.975, 0.000]
     bar [0.000, 0.000, 0.000, 0.000]
 ```
 
-> The advance policy authorizes 0.975 test XLM above usage in two scenarios. All four batch-policy values are zero.
+> The advance policy authorizes 0.975 test XLM above usage in two scenarios. All four values for the batch policy are zero.
 
 ### Median local metering time
 
@@ -410,15 +407,14 @@ xychart-beta
 | `restart / batch` | 6 | `0` | `0.000` | `0` | `21.88 ms` |
 | `restart / advance` | 6 | `0` | `0.000` | `0` | `14.77 ms` |
 
-*Scope note: Models a documented advance-fallback policy locally without executing any upstream third-party service. Excludes model inference time, Stellar RPC latency, and network fees. The `interrupt` harness stops after 25 acknowledged tokens (earlier than the 50-token recorded Qwen run).*
+*Scope note: Models a documented advance authorization policy locally without executing any external service. Excludes model inference time, Stellar RPC latency, and network fees. The `interrupt` harness stops after 25 acknowledged tokens (earlier than the recorded Qwen run with 50 acknowledged tokens).*
 
----
 
 ## 7. Testnet receipts
 
 ### Dashboard runs
 
-Each row represents a separate Chrome session with a 1.000 test XLM deposit. The two completions reached their eight-token cap. Both interruptions had a 40-token cap. The browser recorded six acknowledged tokens at Stop. These newer receipts are separate from the public verifier’s three archived runs.
+Each row represents a separate Chrome session with a 1.000 test XLM deposit. The two completions reached their cap of eight tokens. Both interruptions had a cap of 40 tokens. The browser recorded six acknowledged tokens at Stop. These newer receipts are separate from the public verifier’s three archived runs.
 
 | Model and close transaction | Generated | Received | Billed | Paid | Refunded | Fees |
 |---|---:|---:|---:|---:|---:|---:|
@@ -440,60 +436,58 @@ Generated, received and billed count tokens. All money columns use test XLM. NVI
 
 ### Clickable Stellar Expert Transaction Links
 
-- **`story` (Qwen2.5 · 68 generated, 50 paid)**
-  - Upload (ID only, ledger `6,506,647`): [`90487e1c…47482a181a`](https://stellar.expert/explorer/testnet/tx/90487e1c9127ef073bfdc4b44e91df763867e9210c6869eb038a9e47482a181a)
-  - Open (ledger `6,506,648`): [`ce1b9e37…c70452d4e3bf0`](https://stellar.expert/explorer/testnet/tx/ce1b9e3783f0d6e909358825a91177628b50fa2169e20efb1cac70452d4e3bf0)
-  - Close & Refund (ledger `6,506,652`): [`999a62a0…c44e179712c27`](https://stellar.expert/explorer/testnet/tx/999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27)
-- **`cut` (Qwen2.5 · early interrupt after 25 tokens)**
-  - Upload (ID only, ledger `6,506,627`): [`4efdb018…6ad8c2fc073878`](https://stellar.expert/explorer/testnet/tx/4efdb0180260a98b8c75c754cd6aa69b825afd485338cb2fa26ad8c2fc073878)
-  - Open (ledger `6,506,628`): [`e6cc07fb…9c044f0c8b0ac23`](https://stellar.expert/explorer/testnet/tx/e6cc07fb82e008843f46333ee5f0ba027166396c2553710439c044f0c8b0ac23)
-  - Close & Refund (ledger `6,506,631`): [`6ea0e0ad…63ced84d08ccccb`](https://stellar.expert/explorer/testnet/tx/6ea0e0ade9af5b4bb61c06d1c49d73ca6cc418d0542f4b87f63ced84d08ccccb)
-- **`watch` (Gateway offline · independent watcher deadline recovery)**
-  - Upload (ID only, ledger `6,506,627`): [`4062e035…a78e1e43456862`](https://stellar.expert/explorer/testnet/tx/4062e035731f63b2e1420898b4c97462fe124fceb1b01ac9d7a78e1e43456862)
-  - Open (ledger `6,506,628`): [`3620d454…7f9e397ce2e48a`](https://stellar.expert/explorer/testnet/tx/3620d454cfd910682105bae509432e21f48b69b2f1f501d9847f9e397ce2e48a)
-  - Buyer Initiates Close (ledger `6,506,634`): [`860b8357…5023bc558f0abbd`](https://stellar.expert/explorer/testnet/tx/860b83574e5a840ff885409e8ffdcaef9cda45c503af4ee85f023bc558f0abbd)
-  - Watcher Settlement `0.075 XLM` (ledger `6,506,635`): [`b98afc8b…bd2d5bdfd03e40`](https://stellar.expert/explorer/testnet/tx/b98afc8bca44890136761b5baf5afde46050b6813f50bfbe86bd2d5bdfd03e40)
-  - Buyer Refund `0.925 XLM` (ledger `6,506,652`): [`7f75f4c6…4e0934771a5d5ece`](https://stellar.expert/explorer/testnet/tx/7f75f4c65dcbd72269e21260a1618f59955d35ebeee44e5c4e0934771a5d5ece)
-- **`fresh` (Separate clean remapped WASM reproduction)**
-  - Upload (ledger `6,513,579`): [`c47ab0ff…91ba947851f8`](https://stellar.expert/explorer/testnet/tx/c47ab0ff4cbfaf2424343ada3e9ddcb2d52459fbcd0badd21b8c91ba947851f8)
-  - Open (ledger `6,513,580`): [`1b193332…9c33a9c56c205f4f`](https://stellar.expert/explorer/testnet/tx/1b1933327da3a49c1cd5d7cbd570e74249e984cf7ca8c51e9c33a9c56c205f4f)
-  - Close & Refund (ledger `6,513,584`): [`e2f6ce18…49bce8a6d34b779e79`](https://stellar.expert/explorer/testnet/tx/e2f6ce18e827573333be9003908d6bb82be507cb34832d49bce8a6d34b779e79)
+* **`story` (Qwen2.5 · 68 generated, 50 paid)**
+  * Upload (ID only, ledger `6,506,647`): [`90487e1c…47482a181a`](https://stellar.expert/explorer/testnet/tx/90487e1c9127ef073bfdc4b44e91df763867e9210c6869eb038a9e47482a181a)
+  * Open (ledger `6,506,648`): [`ce1b9e37…c70452d4e3bf0`](https://stellar.expert/explorer/testnet/tx/ce1b9e3783f0d6e909358825a91177628b50fa2169e20efb1cac70452d4e3bf0)
+  * Close & Refund (ledger `6,506,652`): [`999a62a0…c44e179712c27`](https://stellar.expert/explorer/testnet/tx/999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27)
+* **`cut` (Qwen2.5 · early interrupt after 25 tokens)**
+  * Upload (ID only, ledger `6,506,627`): [`4efdb018…6ad8c2fc073878`](https://stellar.expert/explorer/testnet/tx/4efdb0180260a98b8c75c754cd6aa69b825afd485338cb2fa26ad8c2fc073878)
+  * Open (ledger `6,506,628`): [`e6cc07fb…9c044f0c8b0ac23`](https://stellar.expert/explorer/testnet/tx/e6cc07fb82e008843f46333ee5f0ba027166396c2553710439c044f0c8b0ac23)
+  * Close & Refund (ledger `6,506,631`): [`6ea0e0ad…63ced84d08ccccb`](https://stellar.expert/explorer/testnet/tx/6ea0e0ade9af5b4bb61c06d1c49d73ca6cc418d0542f4b87f63ced84d08ccccb)
+* **`watch` (Gateway offline · independent watcher deadline recovery)**
+  * Upload (ID only, ledger `6,506,627`): [`4062e035…a78e1e43456862`](https://stellar.expert/explorer/testnet/tx/4062e035731f63b2e1420898b4c97462fe124fceb1b01ac9d7a78e1e43456862)
+  * Open (ledger `6,506,628`): [`3620d454…7f9e397ce2e48a`](https://stellar.expert/explorer/testnet/tx/3620d454cfd910682105bae509432e21f48b69b2f1f501d9847f9e397ce2e48a)
+  * Buyer Initiates Close (ledger `6,506,634`): [`860b8357…5023bc558f0abbd`](https://stellar.expert/explorer/testnet/tx/860b83574e5a840ff885409e8ffdcaef9cda45c503af4ee85f023bc558f0abbd)
+  * Watcher Settlement `0.075 XLM` (ledger `6,506,635`): [`b98afc8b…bd2d5bdfd03e40`](https://stellar.expert/explorer/testnet/tx/b98afc8bca44890136761b5baf5afde46050b6813f50bfbe86bd2d5bdfd03e40)
+  * Buyer Refund `0.925 XLM` (ledger `6,506,652`): [`7f75f4c6…4e0934771a5d5ece`](https://stellar.expert/explorer/testnet/tx/7f75f4c65dcbd72269e21260a1618f59955d35ebeee44e5c4e0934771a5d5ece)
+* **`fresh` (Separate clean remapped WASM reproduction)**
+  * Upload (ledger `6,513,579`): [`c47ab0ff…91ba947851f8`](https://stellar.expert/explorer/testnet/tx/c47ab0ff4cbfaf2424343ada3e9ddcb2d52459fbcd0badd21b8c91ba947851f8)
+  * Open (ledger `6,513,580`): [`1b193332…9c33a9c56c205f4f`](https://stellar.expert/explorer/testnet/tx/1b1933327da3a49c1cd5d7cbd570e74249e984cf7ca8c51e9c33a9c56c205f4f)
+  * Close & Refund (ledger `6,513,584`): [`e2f6ce18…49bce8a6d34b779e79`](https://stellar.expert/explorer/testnet/tx/e2f6ce18e827573333be9003908d6bb82be507cb34832d49bce8a6d34b779e79)
 
 **Fee and privacy note.** The cap covers inference only. Network fees can exceed the deposit. The fresh contract upload alone cost 2.3421943 test XLM. The original WASM and archived upload envelopes are withheld for privacy. Historical testnet records may still expose a local build path. These measurements do not establish production pricing or savings.
 
----
 
 ## 8. Security and limitations
 
 | Control | Implementation | Purpose |
 |---|---|---|
-| **Process-Isolated Verifier** | [boundary.ts](boundary.ts) + [verifier.ts](verifier.ts) launched with Node `--permission` explicit `--allow-fs-read` allowlist and empty `env: {}` | Verifier cannot read `.private` keys or secrets; startup self-probe rejects a read of `.private/buyer.wrap`. |
-| **Atomic Replay & Race Guard** | [meter.ts](meter.ts) SQLite `WAL`, `synchronous=FULL`, `fullfsync=ON`, partial unique index `outstanding`, optimistic CAS `revision` | Concurrent ACK races, duplicate over-billing, stale replay, and >1 unacknowledged outstanding batch. |
+| **Isolated Verifier Process** | [boundary.ts](boundary.ts) + [verifier.ts](verifier.ts) launched with Node `--permission` explicit `--allow-fs-read` allowlist and empty `env: {}` | Verifier cannot read `.private` keys or secrets; startup check rejects a read of `.private/buyer.wrap`. |
+| **Atomic Replay & Race Guard** | [meter.ts](meter.ts) SQLite `WAL`, `synchronous=FULL`, `fullfsync=ON`, partial unique index `outstanding`, optimistic CAS `revision` | Concurrent ACK races, duplicate charges, stale replay, and >1 unacknowledged outstanding batch. |
 | **Role Key Wrapping** | [vault.ts](vault.ts) encrypts buyer and merchant keys with distinct AES-256-GCM wrapping keys (`0o600` files, `0o700` dirs) | Accidental plaintext key exposure in logs, web bundles, or snapshots. |
-| **Local Web Guardrails** | [web/pages/api/session.ts](web/pages/api/session.ts) enforces `Host: 127.0.0.1:3064`, `Origin`, `x-tokenflow: local`, `HttpOnly; SameSite=Strict` cookie | Cross-origin CSRF, DNS rebinding, and public unauthenticated signing. |
-| **Browser Display Ticket** | [web/lib/delivery.ts](web/lib/delivery.ts) binds each signing step to a session-scoped UUID ticket after a `450ms` display review window (`20s` timeout) | Restricts signing to one approved offer. A displayed approval may already be in flight at cancellation. |
-| **Idempotent XDR Journal** | [journal.ts](journal.ts) persists signed envelopes before broadcast and latches close intent | Double-spending or submitting conflicting replacement transactions after network uncertainty. |
+| **Local Web Guardrails** | [web/pages/api/session.ts](web/pages/api/session.ts) enforces `Host: 127.0.0.1:3064`, `Origin`, `x-tokenflow: local`, `HttpOnly; SameSite=Strict` cookie | CSRF, DNS rebinding, and public unauthenticated signing. |
+| **Browser Display Ticket** | [web/lib/delivery.ts](web/lib/delivery.ts) binds each signing step to a UUID ticket for that session after a `450ms` display review window (`20s` timeout) | Restricts signing to one approved offer. A displayed approval may already be in flight at cancellation. |
+| **Idempotent XDR Journal** | [journal.ts](journal.ts) persists signed envelopes before broadcast and latches close intent | Double spending or submitting conflicting replacement transactions after network uncertainty. |
 
 ### Limits of the demonstration
 
-- **Testnet only**: No mainnet funds, no production SLA, no formal contract audit claimed (`one-way-channel` is upstream experimental Apache-2.0 software).
-- **Same-user local custody**: The local orchestrator runs under one OS user; Node permissions do not defend against a compromised local root/same-user attacker.
-- **Local signing only**. The public GitHub Pages payload is a static recording. Keep the signing API, model server, keys, journals and databases private and on loopback.
-- **Recovery limits**. No independent watcher continuously protects every dashboard run. A lost cookie can require manual recovery. See [security and recovery](docs/SECURITY.md).
-- **Cloud inference trust boundary**: Cloud logprob metering relies on the provider honestly reporting `logprobs` content bytes and `completion_tokens`; providers do not cryptographically sign inference. See [docs/SECURITY.md](docs/SECURITY.md).
+* **Testnet only**: No mainnet funds, no production SLA, no formal contract audit claimed (`one-way-channel` is upstream experimental Apache-2.0 software).
+* **Local key custody**: The local orchestrator runs under one OS user; Node permissions do not defend against an attacker with root access or control of that account.
+* **Local signing only**. The public GitHub Pages payload is a static recording. Keep the signing API, model server, keys, journals and databases private and on loopback.
+* **Recovery limits**. No independent watcher continuously protects every dashboard run. A lost cookie can require manual recovery. See [security and recovery](docs/SECURITY.md).
+* **Cloud inference trust boundary**: Cloud logprob metering relies on the provider honestly reporting `logprobs` content bytes and `completion_tokens`; providers do not cryptographically sign inference. See [docs/SECURITY.md](docs/SECURITY.md).
 
----
 
 ## 9. Dashboard walkthrough
 
-**[Chat with Qwen in your browser](https://tokenflow-delta.vercel.app/dashboard)**. Type a message and press Enter. Use Shift+Enter for a new line. Ask follow-ups in the same conversation or choose **New Chat** for a blank thread. The first message downloads approximately 491 MB from Hugging Face. TokenFlow verifies the model hash and caches the file when browser storage allows. Qwen runs on your device. Speed depends on your CPU and available memory.
+**[Chat with Qwen in your browser](https://tokenflow-delta.vercel.app/dashboard)**. Type a message and press Enter. Use Shift+Enter for a new line. Ask further questions in the same conversation or choose **New Chat** for a blank thread. The first message downloads approximately 491 MB from Hugging Face. TokenFlow verifies the model hash and caches the file when browser storage allows. Qwen runs on your device. Speed depends on your CPU and available memory.
 
 Browser chat keeps up to 30 conversations in this browser profile and uses recent messages for context. Anyone sharing that profile can read saved chats. Prompts stay on the device. Browser chat has no payments or signing. Select **View replay** in the side panel to inspect a recorded Stellar session separately. The GitHub Pages viewer remains a standalone recording.
 
 **Local testnet walkthrough**. Open the [workspace](web/pages/dashboard.tsx) at `http://127.0.0.1:3064/dashboard` after completing the local setup below. **Fund & send** creates a new testnet session.
 
 1. Choose **Qwen** for local CPU inference or **NVIDIA** for cloud inference. Auto tries NVIDIA first, with Qwen as a fallback before the stream starts.
-2. Enter a non-sensitive prompt of up to 512 UTF-8 bytes. Set the inference cap to `0.040` for up to 40 output tokens. The channel deposits 1.000 test XLM regardless of the lower cap.
+2. Enter a prompt of up to 512 UTF-8 bytes. Leave out sensitive data. Set the inference cap to `0.040` for up to 40 output tokens. The channel deposits 1.000 test XLM regardless of the lower cap.
 3. Click **Fund & send** once. Watch Received, Acknowledged, Signed and Accepted. The counters can advance at different times.
 4. Click **Cancel & settle** during delivery. In the captured Qwen session below, 31 tokens had arrived, 6 were acknowledged and 25 remained unsigned.
 
@@ -505,11 +499,10 @@ Browser chat keeps up to 30 conversations in this browser profile and uses recen
 
 If the outcome is **Unknown** or **Refund pending**, keep the session ID and journal. Use **Reconcile** on the original run when available. Never open a second payment to recover an uncertain transaction.
 
----
 
 ## 10. Quickstart, Offline Verification & Live Reproduction
 
-### 10.1 Play the Zero-Wallet Static Recording
+### 10.1 Play the Static Recording Without a Wallet
 
 ```sh
 python3 -m http.server 8766 --bind 127.0.0.1 --directory static
@@ -536,7 +529,7 @@ From a disposable copy with Git and network access:
 sh setup.sh
 ```
 
-`setup.sh` fetches and verifies the pinned `@stellar/mpp` commit (`59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1`) against `vendor.sha256`, applies the minimal `buildClose` export patch, builds, typechecks, and runs `rail.test.ts`, `core.test.ts`, and `cloud.test.ts` (including deterministic logprob-byte cloud streaming, crash/kill recovery across 3 Node processes, concurrent ACK races, and isolated verifier probes — zero provider API keys required).
+`setup.sh` fetches and verifies the pinned `@stellar/mpp` commit (`59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1`) against `vendor.sha256`, applies the minimal `buildClose` export patch, builds, typechecks, and runs `rail.test.ts`, `core.test.ts`, and `cloud.test.ts` (including deterministic cloud streaming with logprob bytes, crash/kill recovery across 3 Node processes, concurrent ACK races, and isolated verifier probes without provider API keys).
 
 ### 10.4 Run the local dashboard
 
@@ -547,8 +540,8 @@ Complete section 10.3 first. For live funding, build and inspect the channel in 
 (cd web && NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next start -H 127.0.0.1 -p 3064)
 ```
 
-- Open `http://127.0.0.1:3064/` for the landing page and `http://127.0.0.1:3064/dashboard` for the 3-pane live dashboard.
-- For cloud inference, configure `NVIDIA_API_KEY` and optionally `NVIDIA_MODEL` in a private, gitignored `.env.local` file before starting the server. Set file permissions to `600`. Never commit credentials.
+* Open `http://127.0.0.1:3064/` for the landing page and `http://127.0.0.1:3064/dashboard` for the live dashboard with three panes.
+* For cloud inference, configure `NVIDIA_API_KEY` and optionally `NVIDIA_MODEL` in a private, gitignored `.env.local` file before starting the server. Set file permissions to `600`. Never commit credentials.
 
 ### 10.5 Reproduce a Supervised Live Stellar Testnet Interruption (CLI)
 
@@ -583,12 +576,11 @@ Complete section 10.3 first. For live funding, build and inspect the channel in 
    ```sh
    test ! -e recorded && mv evidence recorded && mkdir evidence && cp recorded/model.sha256 recorded/server.sha256 evidence/ &&
    node token-test.ts &&
-   TF_PROMPT='Write a lyrical ten-line poem about a lighthouse that dreams of sailing past the moon.' node live.ts story &&
+   TF_PROMPT='Write a lyrical poem in ten lines about a lighthouse that dreams of sailing past the moon.' node live.ts story &&
    node evidence.ts --export --tokens --rpc && node archive.mjs
    ```
    If interrupted, keep `.private/` and run `node live.ts story RUN_UUID` with the original UUID. Never fund another session to recover a pending one. The separate fixture `sh offline.sh` funds another testnet session.
 
----
 
 ## 11. Repository Map
 
@@ -605,36 +597,35 @@ tokenflow/
 ├── rail.ts                    # Integer stroop quote() & Soroban ScVal commitment builder
 ├── meter.ts                   # Durable SQLite WAL gateway & buyer ACK state machine
 ├── api.ts                     # HTTP 402 MPP challenge/credential server & batch delivery loop
-├── model.ts                   # NVIDIA token-byte metering + local Qwen2.5 adapter
-├── live.ts                    # End-to-end Stellar Testnet Soroban channel orchestrator
-├── journal.ts                 # Pre-broadcast XDR journal & idempotent submission/recovery
-├── vault.ts                   # AES-256-GCM wrapped per-role key storage & exclusive run locks
-├── boundary.ts / verifier.ts  # Node --permission process-isolated signature verifier
+├── model.ts                   # NVIDIA metering using token bytes + local Qwen2.5 adapter
+├── live.ts                    # Full Stellar Testnet Soroban channel orchestrator
+├── journal.ts                 # XDR journal before broadcast & idempotent submission/recovery
+├── vault.ts                   # AES-256-GCM wrapped key storage for each role & exclusive run locks
+├── boundary.ts / verifier.ts  # Node --permission isolated signature verifier
 ├── supervisor.ts              # Detached web run supervisor with coalesced view snapshots
 ├── watch.ts / offline.sh      # Independent offline watcher for unilateral close deadline recovery
-├── compare.ts / benchmark.ts  # 48-observation local advance-vs-batch policy harness
+├── compare.ts / benchmark.ts  # Compare advance and batch policies across 48 observations
 ├── evidence.ts / archive.mjs  # Receipt exporter & Stellar RPC envelope archiver
-├── viewer.py                  # Static zero-JS dark HTML generator -> static/index.html
+├── viewer.py                  # Static HTML generator without JavaScript -> static/index.html
 ├── rail.test.ts / core.test.ts / cloud.test.ts  # Vitest verification suites
 │
 ├── verify/                    # Standalone offline cryptographic verifier (validate.mjs)
 ├── evidence/                  # Public verified receipts, proofs, RPC archives & bench.jsonl
-├── static/index.html          # Zero-JS CSP-locked recorded replay explorer (GitHub Pages)
+├── static/index.html          # Static CSP restricted recorded replay explorer (GitHub Pages)
 ├── docs/                      # Review scope, security notes and README images
 └── web/                       # Unified Next.js 16 + Tailwind dark app (/ landing + /dashboard)
-    ├── pages/index.tsx        # Monochrome dark landing page & on-chain proof explorer
+    ├── pages/index.tsx        # Monochrome dark landing page & Stellar proof explorer
     ├── pages/dashboard.tsx    # Local testnet, browser chat and proof replays
-    ├── components/BrowserChat.tsx # Device-local conversation history and streaming
+    ├── components/BrowserChat.tsx # Local conversation history and streaming
     ├── lib/browserModel.ts    # Pinned Qwen download, verification and inference
-    ├── pages/api/             # Local-only /api/info & /api/session endpoints
+    ├── pages/api/             # Local /api/info & /api/session endpoints
     ├── components/            # DiamondMark, SessionSidebar, PipelineRail, TelemetryGrid, EscrowMeter, ReceiptCard
     ├── lib/                   # protocol.ts, provider.ts, delivery.ts, recorded-data.json
     ├── public/images/         # Local bespoke dark 3D architectural visuals
-    └── vercel.json            # Zero-config Vercel deployment specification
+    └── vercel.json            # Vercel deployment settings
 ```
 
----
 
 ## 12. License & Attribution
 
-Dadieng Alfred Gabriel licenses the original TokenFlow source code under the [MIT License](LICENSE). Third-party dependencies — including Stellar's experimental `one-way-channel` contract (Apache-2.0), `@stellar/mpp` (pinned setup-time fetch), `@stellar/stellar-sdk`, `Qwen2.5-0.5B-Instruct-GGUF`, and `llama.cpp` — retain their respective licenses as documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Dadieng Alfred Gabriel licenses the original TokenFlow source code under the [MIT License](LICENSE). External dependencies, including Stellar's experimental `one-way-channel` contract (Apache-2.0), `@stellar/mpp` (pinned version fetched during setup), `@stellar/stellar-sdk`, `Qwen2.5-0.5B-Instruct-GGUF`, and `llama.cpp`, retain their respective licenses as documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

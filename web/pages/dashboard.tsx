@@ -23,7 +23,7 @@ const STARTER_CARDS = [
     title: 'Lighthouse Story',
     desc: 'Stream Qwen2.5 poetry and settle 50 acknowledged tokens on interruption.',
     prompt:
-      'Write a lyrical ten-line poem about a lighthouse that dreams of sailing past the moon.',
+      'Write a lyrical poem in ten lines about a lighthouse that dreams of sailing past the moon.',
     meta: '0.050 XLM · 50/68 tok',
   },
   {
@@ -31,15 +31,15 @@ const STARTER_CARDS = [
     title: 'Early Interruption',
     desc: 'Cancel after the first batch ACK and automatically refund 0.975 XLM.',
     prompt:
-      'Explain in four crisp sentences how cumulative off-chain payment vouchers settle on Stellar Soroban.',
+      'Explain in four crisp sentences how cumulative payment vouchers signed locally settle on Stellar Soroban.',
     meta: '0.025 XLM · 25/50 tok',
   },
   {
     key: 'watch' as const,
     title: 'Offline Watcher',
-    desc: 'Verify deadline-protected voucher settlement while the gateway is offline.',
+    desc: 'Verify voucher settlement before the deadline while the gateway is offline.',
     prompt:
-      'Write three short haikus about deterministic software that stops safely mid-stream.',
+      'Write three short haikus about deterministic software that stops safely during streaming.',
     meta: '0.075 XLM · 75/75 tok',
   },
 ] as const
@@ -1018,11 +1018,11 @@ export default function DashboardPage() {
           {/* Hosted Mode Transparency Strip */}
           {isHosted ? (
             <div className="px-4 sm:px-5 py-2 bg-white/[0.03] border-b border-white/[0.07] flex items-center justify-between gap-3 text-[11px] text-zinc-400 flex-none">
-              <span className="truncate" title="Replaying real verified Stellar Testnet proofs — zero fake hashes. Run locally on 127.0.0.1:3064 for live custom prompts.">
+              <span className="truncate" title="Replaying verified Stellar Testnet proofs. Run locally on 127.0.0.1:3064 for live custom prompts.">
                 <strong className="font-mono uppercase tracking-wider text-zinc-200 mr-2">
                   Hosted Replay
                 </strong>
-                Real verified Stellar Testnet proofs — run locally on 127.0.0.1:3064 for live signing.
+                Verified Stellar Testnet proofs. Run locally on 127.0.0.1:3064 for live signing.
               </span>
               <button onClick={()=>{handleNewChat();setBlankChat(false)}} className="font-mono text-zinc-200 hover:text-white whitespace-nowrap">Chat with Qwen →</button>
             </div>

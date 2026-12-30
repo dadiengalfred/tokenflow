@@ -57,7 +57,7 @@ export default function LandingPage() {
         <title>TokenFlow · Pay for the Output, Not the Interruption</title>
         <meta
           name="description"
-          content="Interruption-safe, usage-based AI inference payments on Stellar Soroban. Settle verified acknowledged batches and refund unused escrow automatically."
+          content="Pay for acknowledged AI output on Stellar Soroban. Settle verified acknowledged batches and refund unused escrow automatically."
         />
       </Head>
 
@@ -131,8 +131,8 @@ export default function LandingPage() {
             </h1>
 
             <p className="text-[15.5px] sm:text-[17px] text-zinc-300/90 max-w-[54ch] leading-relaxed mb-7">
-              Pay for the intelligence you receive, not the output you never get. Interruption-safe
-              AI inference payments on Stellar — settle acknowledged batches and recover unused
+              Pay only for the AI output you acknowledge. TokenFlow settles
+              each session on Stellar and returns unused
               funds when a stream stops.
             </p>
 
@@ -195,7 +195,7 @@ export default function LandingPage() {
               AI streams can fail, connections can drop, and requests can be interrupted.
               Interrupted AI streams leave buyers paying for unacknowledged output and providers
               exposed to unpaid work. TokenFlow settles AI inference payments on Stellar in
-              verified, acknowledged batches — refunding unused funds automatically.
+              verified batches that buyers acknowledge. It refunds unused funds automatically.
             </p>
           </div>
 
@@ -222,7 +222,7 @@ export default function LandingPage() {
               },
               {
                 title: 'Automatic Soroban Refund',
-                sub: 'Close the channel at the highest valid voucher — provider gets paid, buyer recovers unused XLM.',
+                sub: 'Close the channel at the highest valid voucher. The provider gets paid and the buyer recovers unused XLM.',
                 icon: (
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
                     <path d="M4 7v10c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5V7M4 7c0 2 3.6 3.5 8 3.5s8-1.5 8-3.5M4 7c0-2 3.6-3.5 8-3.5s8 1.5 8 3.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -269,7 +269,7 @@ export default function LandingPage() {
               <div className="text-center">
                 <h3 className="text-[16px] font-semibold text-white mb-2">Open Escrow</h3>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Deposit 1.000 test XLM once into a Soroban one-way channel with a hard spend cap.
+                  Deposit 1.000 test XLM once into a unidirectional Soroban channel with a hard spend cap.
                 </p>
               </div>
               <div className="relative h-44 flex items-center justify-center mt-4">
@@ -317,7 +317,7 @@ export default function LandingPage() {
               <div className="text-center">
                 <h3 className="text-[16px] font-semibold text-white mb-2">Sign Commitment</h3>
                 <p className="text-xs text-zinc-400 leading-relaxed">
-                  Client verifies output locally and signs a cumulative Ed25519 voucher off-chain.
+                  Client verifies output locally and signs a cumulative Ed25519 voucher locally.
                 </p>
               </div>
               <div className="mt-3 flex flex-col items-center">
@@ -425,7 +425,7 @@ export default function LandingPage() {
               </div>
               <div className="p-5 pt-2">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <h3 className="text-[16px] font-semibold text-white">Dual-Signed ACKs</h3>
+                  <h3 className="text-[16px] font-semibold text-white">Two Signatures per Batch</h3>
                   <Link
                     href="/dashboard?run=story"
                     className="font-mono text-[11px] text-emerald-400 hover:text-emerald-300"
@@ -498,8 +498,8 @@ export default function LandingPage() {
                   <span className="font-mono text-[11px] text-zinc-400">48 local observations</span>
                 </div>
                 <p className="text-xs text-zinc-400 leading-relaxed mb-4">
-                  Under an advance maximum fallback, a mid-stream disconnect leaves 1.000 XLM
-                  authorized. TokenFlow authorized only 0.050 XLM — keeping 95% of the deposit
+                  Under an advance maximum fallback, a disconnect during streaming leaves 1.000 XLM
+                  authorized. TokenFlow authorized only 0.050 XLM, keeping 95% of the deposit
                   unsigned.
                 </p>
                 <div className="space-y-2.5 font-mono text-[11px] tf-num">
@@ -559,7 +559,7 @@ export default function LandingPage() {
                 </div>
                 <p className="text-xs text-zinc-400 leading-relaxed">
                   Recomputes SHA-256 content digests, Ed25519 binding &amp; Soroban voucher
-                  signatures, archived RPC envelopes, and exact stroop transfer conservation — with
+                  signatures, archived RPC envelopes, and exact stroop transfer conservation with
                   zero wallet or private keys.
                 </p>
               </div>
@@ -575,7 +575,7 @@ export default function LandingPage() {
                 Recorded Session · Run {story.id.slice(0, 8)}
               </div>
               <h2 className="text-2xl sm:text-3xl font-semibold tracking-[-0.03em] text-white">
-                Cryptographic ACK Ledger &amp; On-Chain Receipts
+                Cryptographic ACK Ledger &amp; Stellar Receipts
               </h2>
             </div>
             <Link
@@ -790,7 +790,7 @@ export default function LandingPage() {
             <p className="text-xs text-zinc-500 leading-relaxed">
               Independent verifier checks signed ACKs, voucher amounts, opening and closing
               transaction signatures, archived transfers, and recorded balance arithmetic. Upload
-              records and original WASM are withheld for build-path privacy. Of the story fees,{' '}
+              records and original WASM are withheld to protect local build paths. Of the story fees,{' '}
               {story.uploadFee} XLM is the reported upload fee. An archive alone cannot establish
               consensus.
             </p>

@@ -231,7 +231,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       </div>
 
       {/* Bottom Monochrome Escrow Card */}
-      {browserChat ? <p className="text-xs px-2 text-zinc-500 py-4">On-device chat · No billing</p> : <div className="tf-pro-card p-3.5 mt-4">
+      {browserChat ? <p className="text-xs px-2 text-zinc-500 py-4">Chat on this device · No billing</p> : <div className="tf-pro-card p-3.5 mt-4">
         <div className="flex items-center justify-between gap-2 mb-2">
           <span className="w-7 h-7 rounded-lg bg-white/[0.08] border border-white/[0.14] grid place-items-center text-white flex-none">
             <DiamondMark className="w-4 h-4" />

@@ -20,12 +20,12 @@ export const TelemetryGrid = memo(function TelemetryGrid({
   unit,
 }: Props) {
   const items: Array<{ label: string; value: string | number; tone: string }> = [
-    { label: 'Generated', value: generated ?? '—', tone: 'text-white' },
-    { label: 'Received', value: received ?? '—', tone: 'text-zinc-200' },
-    { label: 'Acknowledged', value: acknowledged ?? '—', tone: 'text-emerald-400' },
+    { label: 'Generated', value: generated ?? 'N/A', tone: 'text-white' },
+    { label: 'Received', value: received ?? 'N/A', tone: 'text-zinc-200' },
+    { label: 'Acknowledged', value: acknowledged ?? 'N/A', tone: 'text-emerald-400' },
     {
       label: 'Unacked',
-      value: unacknowledged ?? '—',
+      value: unacknowledged ?? 'N/A',
       tone:
         typeof unacknowledged === 'number' && unacknowledged > 0
           ? 'text-amber-400'
@@ -33,12 +33,12 @@ export const TelemetryGrid = memo(function TelemetryGrid({
     },
     {
       label: unit ? `Signed (${unit})` : 'Signed',
-      value: signed ?? '—',
+      value: signed ?? 'N/A',
       tone: 'text-zinc-200',
     },
     {
       label: unit ? `Accepted (${unit})` : 'Accepted',
-      value: accepted ?? '—',
+      value: accepted ?? 'N/A',
       tone: 'text-emerald-400',
     },
   ]

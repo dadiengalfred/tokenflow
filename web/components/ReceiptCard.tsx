@@ -83,7 +83,7 @@ export const ReceiptCard = memo(function ReceiptCard({
             ? 'Replay stopped early. Play it to the end to see the recorded receipt.'
             : status === 'Unknown'
             ? 'Confirmation missing. Reconcile the original transaction.'
-            : 'Waiting for confirmed on-chain transfers…'}
+            : 'Waiting for Stellar to confirm transfers…'}
         </p>
       ) : (
         <div className="tf-inset p-3 text-xs text-zinc-500 leading-relaxed">
