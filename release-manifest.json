@@ -79,6 +79,7 @@
     "viewer.py": "3b84e875359d1aac9d5cda9537337bfd2690ae4698c383ce090c4168c794087b",
     "watch.ts": "9e1a19e971ed05e8ccd479502c9f444e46d411a8b81a009446237e88cd432c9a",
     "web/.browserslistrc": "78ae11b40c76a29d2acfbe6de31df67a3593632482fb62ea23e648a9d1a0405e",
+    "web/README.md": "758e2ea85c3d64d95e0554249eb38862f286dd6c97b06948562f3e524d5fca42",
     "web/browser.mjs": "dff366cc4270fcd0ed0a70af078b100ea01a3c77f9410d98cbbe9341e4d5d469",
     "web/components/BrowserChat.tsx": "24c876b285c87dee76fa005b5e9e306279c740dbbe8d9a8426e1d43eaa34660c",
     "web/components/DiamondMark.tsx": "d48f36365295b603a81fc816764c120d98b45d2257d51797c73960c549f2bb79",
