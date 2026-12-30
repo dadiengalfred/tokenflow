@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
+import { DiamondMark } from '../components/DiamondMark'
 import { PipelineRail } from '../components/PipelineRail'
 import { EscrowMeter } from '../components/EscrowMeter'
 import { TelemetryGrid } from '../components/TelemetryGrid'
@@ -206,7 +207,7 @@ export default function DashboardPage() {
         setSelectedRunKey(qRun)
         const initial = buildRecordedSession(recorded.runs[qRun])
         setSession({ ...initial, history: HOSTED_HISTORY })
-        setPrompt(initial.prompt)
+        setPrompt('')
         setBudget('1.000')
       } else {
         setSession({ status: 'Ready', history: HOSTED_HISTORY })
@@ -546,6 +547,9 @@ export default function DashboardPage() {
       : []
 
   const hasConversation = Boolean(s.id)
+  const modelDisplay = isHosted
+    ? recorded.runs[selectedRunKey].model
+    : info?.model || 'Qwen2.5-0.5B'
 
   const handleAction = () => {
     if (isHosted) {
@@ -623,18 +627,18 @@ export default function DashboardPage() {
   const composerBox = (
     <div className="tf-composer p-3.5 sm:p-4 w-full">
       <div className="flex items-start gap-2.5">
-        <span className="mt-1 text-emerald-400 text-sm select-none" aria-hidden="true">
+        <span className="mt-1 text-zinc-400 text-xs select-none" aria-hidden="true">
           ✦
         </span>
         <textarea
-          className="w-full bg-transparent text-[14.5px] leading-6 text-zinc-100 placeholder:text-zinc-500 focus:outline-none resize-none min-h-[54px] max-h-[160px]"
+          className="w-full bg-transparent text-[14px] leading-6 text-white placeholder:text-zinc-500 focus:outline-none resize-none min-h-[48px] max-h-[150px]"
           rows={2}
           disabled={locked || busy}
           maxLength={info?.promptBytes}
           value={prompt}
           placeholder={
             isHosted
-              ? 'Select a verified testnet session below or click Replay to stream real on-chain proofs…'
+              ? 'Select a verified session or click Replay to stream real Stellar Testnet proofs…'
               : 'Ask me anything… (billed in verified batches of up to 25 tokens)'
           }
           onChange={(e) => setPrompt(e.target.value)}
@@ -648,13 +652,13 @@ export default function DashboardPage() {
       </div>
 
       {/* Bottom Controls inside Composer */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 mt-2 border-t border-white/[0.06]">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-2 border-t border-white/[0.06]">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {/* Spend cap pill (sole <input> on page for browser.mjs compatibility) */}
           <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.1] text-xs text-zinc-300">
-            <span className="text-zinc-400">Cap</span>
+            <span className="text-zinc-500">Cap</span>
             <input
-              className="w-[54px] bg-transparent text-zinc-100 font-mono text-xs tf-num focus:outline-none text-right"
+              className="w-[50px] bg-transparent text-white font-mono text-xs tf-num focus:outline-none text-right"
               inputMode="decimal"
               disabled={locked || busy || isHosted}
               value={budget}
@@ -664,14 +668,14 @@ export default function DashboardPage() {
             <span className="font-mono text-[11px] text-zinc-400">XLM</span>
           </label>
 
-          <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11.5px] font-mono text-zinc-400">
-            {info ? `Batches ${info.firstBatch}→${info.maxBatch} tok` : 'Batch ACK'}
+          <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-zinc-400 whitespace-nowrap">
+            {info ? `Batches ${info.firstBatch}→${info.maxBatch}` : 'Batch ACK'}
           </span>
 
           {!isHosted ? (
             <span
               className={
-                'text-[11px] font-mono tf-num ' +
+                'text-[11px] font-mono tf-num whitespace-nowrap ' +
                 (promptSize > maxBytes ? 'text-red-400' : 'text-zinc-500')
               }
             >
@@ -689,11 +693,11 @@ export default function DashboardPage() {
         >
           <span>{actionLabel}</span>
           {s.running ? (
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+            <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
               <rect x="2" y="2" width="8" height="8" rx="1.5" />
             </svg>
           ) : (
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path
                 d="M14 2L7.2 8.8M14 2l-4.2 12-2.6-5.2L2 6.2 14 2z"
                 stroke="currentColor"
@@ -710,7 +714,7 @@ export default function DashboardPage() {
 
   return (
     <div className="tf-shell min-h-[100dvh] lg:h-[100dvh] flex flex-col lg:flex-row lg:overflow-hidden">
-      {/* Left Sidebar (Syntrix-style) */}
+      {/* LEFT PANE: Navigation & Chat History Sidebar */}
       <SessionSidebar
         history={history}
         activeId={s.id}
@@ -726,83 +730,79 @@ export default function DashboardPage() {
         onSelect={handleSelectSession}
       />
 
-      {/* Right Main Atmospheric Canvas */}
-      <div className="flex-1 min-w-0 p-2 sm:p-3 lg:h-full flex">
-        <div className="tf-canvas rounded-[22px] w-full flex flex-col min-h-[calc(100dvh-16px)] lg:min-h-0 lg:h-full overflow-hidden">
+      {/* CENTER PANE: Monochrome Chat Workspace */}
+      <div className="flex-1 min-w-0 p-2 sm:p-2.5 lg:h-full flex">
+        <div className="tf-canvas rounded-[20px] w-full flex flex-col min-h-[600px] lg:min-h-0 lg:h-full overflow-hidden">
           {/* Canvas Top Bar */}
-          <header className="flex items-center justify-between gap-3 px-5 sm:px-6 h-14 border-b border-white/[0.06] flex-none">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.1] text-xs font-medium text-zinc-200 truncate">
+          <header className="flex items-center justify-between gap-3 px-4 sm:px-5 h-13 py-2.5 border-b border-white/[0.06] flex-none">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                title={modelDisplay}
+                className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/[0.1] text-xs text-zinc-200 min-w-0 max-w-[230px] sm:max-w-[300px]"
+              >
                 <span
                   className={
                     'w-1.5 h-1.5 rounded-full flex-none ' +
                     (info?.ready ? 'bg-emerald-400' : 'bg-amber-400')
                   }
                 />
-                <span className="truncate font-mono text-[11.5px]">
-                  {isHosted ? recorded.runs[selectedRunKey].model : info?.model || 'Qwen2.5-0.5B'}
-                </span>
+                <span className="truncate font-mono text-[11px]">{modelDisplay}</span>
               </span>
               <span role="status" className={`badge ${badgeTone}`}>
                 {status}
               </span>
             </div>
 
-            <div className="flex items-center gap-4 text-[13px]">
-              <span className="hidden sm:inline-block font-medium text-white border-b border-emerald-400 pb-0.5">
+            <div className="flex items-center gap-3.5 text-[12.5px] flex-none">
+              <span className="hidden sm:inline-block font-medium text-white border-b border-white pb-0.5">
                 Dashboard
               </span>
               <Link
                 href="/"
-                className="text-zinc-400 hover:text-zinc-100 transition-colors"
+                className="text-zinc-400 hover:text-white transition-colors"
               >
                 Overview
               </Link>
               <Link
                 href="/#verify"
-                className="hidden sm:inline-block text-zinc-400 hover:text-zinc-100 transition-colors"
+                className="hidden sm:inline-block text-zinc-400 hover:text-white transition-colors"
               >
                 Verify
               </Link>
-              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 font-mono text-[10.5px] uppercase tracking-wider text-emerald-300">
-                {info?.network || 'Stellar Testnet'}
-              </span>
             </div>
           </header>
 
           {/* Hosted Mode Transparency Strip */}
           {isHosted ? (
-            <div className="px-5 sm:px-6 py-2 bg-emerald-500/[0.07] border-b border-emerald-500/20 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-zinc-300 flex-none">
-              <span>
-                <strong className="font-mono uppercase tracking-wider text-emerald-300 mr-2">
-                  Hosted Replay Mode
+            <div className="px-4 sm:px-5 py-2 bg-white/[0.03] border-b border-white/[0.07] flex items-center justify-between gap-3 text-[11px] text-zinc-400 flex-none">
+              <span className="truncate" title="Replaying real verified Stellar Testnet proofs — zero fake hashes. Run locally on 127.0.0.1:3064 for live custom prompts.">
+                <strong className="font-mono uppercase tracking-wider text-zinc-200 mr-2">
+                  Hosted Replay
                 </strong>
-                Replaying real verified Stellar Testnet proofs — zero fake hashes. Run locally on{' '}
-                <code className="font-mono text-emerald-300">127.0.0.1:3064</code> for live custom
-                prompts.
+                Real verified Stellar Testnet proofs — run locally on 127.0.0.1:3064 for live signing.
               </span>
-              <Link href="/#verify" className="font-mono text-emerald-400 hover:text-emerald-300">
+              <Link href="/#verify" className="font-mono text-zinc-200 hover:text-white whitespace-nowrap">
                 Local setup →
               </Link>
             </div>
           ) : null}
 
-          {/* Main Content Area */}
+          {/* Center Main Content: Welcome State OR Pure Chat Thread */}
           {!hasConversation ? (
-            /* STATE A: Serene Centered Welcome Canvas (matches reference screenshot!) */
-            <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-8 flex flex-col items-center justify-center">
-              <div className="w-full max-w-[780px] flex flex-col items-center">
-                {/* Luminous Orb */}
-                <div className="tf-orb w-16 h-16 mb-5" aria-hidden="true" />
+            <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-8 flex flex-col items-center justify-center">
+              <div className="w-full max-w-[680px] flex flex-col items-center">
+                {/* Monochrome Glass Diamond Emblem (exact match to Landing Page!) */}
+                <div className="tf-emblem-hero w-15 h-15 sm:w-16 sm:h-16 rounded-2xl grid place-items-center text-white mb-5">
+                  <DiamondMark className="w-8 h-8" />
+                </div>
 
-                <div className="font-mono text-[11.5px] uppercase tracking-[0.22em] text-zinc-400 mb-2">
+                <div className="font-mono text-[10.5px] uppercase tracking-[0.22em] text-zinc-400 mb-2">
                   {isHosted ? 'VERIFIED TESTNET REPLAY' : 'STELLAR SOROBAN CHANNEL'}
                 </div>
-                <h1 className="text-2xl sm:text-[34px] font-medium tracking-[-0.03em] text-zinc-100 text-center mb-7">
+                <h1 className="text-2xl sm:text-[32px] font-semibold tracking-[-0.035em] text-white text-center mb-6">
                   Pay for the output you accept
                 </h1>
 
-                {/* Centered Elevated Chat Composer */}
                 {composerBox}
 
                 {error ? (
@@ -814,8 +814,8 @@ export default function DashboardPage() {
                   </p>
                 ) : null}
 
-                {/* 3 Quick-Start Feature Cards (matches Image / Video / Dev Assistant row!) */}
-                <div className="grid sm:grid-cols-3 gap-3.5 w-full mt-5">
+                {/* 3 Monochrome Starter Cards */}
+                <div className="grid sm:grid-cols-3 gap-3 w-full mt-5">
                   {STARTER_CARDS.map((card, i) => (
                     <div
                       key={card.key}
@@ -828,20 +828,22 @@ export default function DashboardPage() {
                           handleStarterCard(card)
                         }
                       }}
-                      className="tf-starter-card p-4 cursor-pointer flex flex-col justify-between min-h-[128px] select-none"
+                      className="tf-starter-card p-3.5 cursor-pointer flex flex-col justify-between min-h-[120px] select-none"
                     >
-                      <div className="flex items-center justify-between mb-3">
-                        <span className="w-8 h-8 rounded-lg bg-white/[0.06] border border-white/[0.08] grid place-items-center text-emerald-300 text-xs font-mono">
+                      <div className="flex items-center justify-between mb-2.5">
+                        <span className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/[0.1] grid place-items-center text-zinc-200 text-[11px] font-mono">
                           0{i + 1}
                         </span>
-                        <span className="text-zinc-500 text-sm">↗</span>
+                        <span className="text-zinc-500 text-xs">↗</span>
                       </div>
-                      <div>
-                        <div className="text-[14px] font-semibold text-zinc-100 mb-1">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-semibold text-white truncate mb-1">
                           {card.title}
                         </div>
-                        <p className="text-xs text-zinc-400 leading-relaxed">{card.desc}</p>
-                        <div className="mt-2 font-mono text-[10.5px] text-emerald-400/90 tf-num">
+                        <p className="text-[11.5px] text-zinc-400 leading-relaxed line-clamp-2">
+                          {card.desc}
+                        </p>
+                        <div className="mt-2 font-mono text-[10px] text-zinc-300 tf-num truncate">
                           {card.meta}
                         </div>
                       </div>
@@ -851,46 +853,43 @@ export default function DashboardPage() {
               </div>
             </div>
           ) : (
-            /* STATE B: Active / Historical Chat Conversation & Settlement Console */
             <div className="flex-1 min-h-0 flex flex-col">
-              {/* Scrollable Conversation Thread */}
-              <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
-                <div className="max-w-[820px] mx-auto space-y-5">
-                  {/* Live Settlement Pipeline */}
-                  <PipelineRail
-                    status={status}
-                    running={Boolean(s.running)}
-                    hasReceipt={Boolean(s.receipt)}
-                  />
-
+              {/* Clean Scrollable Chat Conversation (Telemetry & Settlement live on the Right Pane!) */}
+              <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-6">
+                <div className="max-w-[700px] mx-auto space-y-5">
                   {/* User Prompt Message Bubble */}
                   <div className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.08] border border-white/[0.12] text-sm text-zinc-100 leading-relaxed">
-                      <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10.5px] text-zinc-400">
-                        <span>PROMPT · RUN {s.id.slice(0, 8)}</span>
-                        <span>CAP {s.budget} {unit}</span>
+                    <div className="max-w-[86%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.08] border border-white/[0.12] text-sm text-white leading-relaxed">
+                      <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
+                        <span className="truncate">RUN {s.id.slice(0, 8)}</span>
+                        <span className="whitespace-nowrap">CAP {s.budget} {unit}</span>
                       </div>
                       <p className="whitespace-pre-wrap break-words">{s.prompt}</p>
                     </div>
                   </div>
 
-                  {/* Assistant Metered Response Card */}
+                  {/* Assistant Generated Output Bubble */}
                   <div className="flex items-start gap-3">
-                    <div className="tf-orb w-8 h-8 flex-none mt-0.5" aria-hidden="true" />
-                    <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm bg-[#0b0e14]/90 border border-white/[0.09] p-4 sm:p-5">
-                      <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-                        <span className="font-mono text-xs text-zinc-300 font-medium">
-                          TokenFlow · {isHosted ? recorded.runs[selectedRunKey].model : info?.model}
+                    <div className="w-8 h-8 rounded-xl bg-white/[0.08] border border-white/[0.16] grid place-items-center text-white flex-none mt-0.5">
+                      <DiamondMark className="w-4 h-4" />
+                    </div>
+                    <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm bg-[#0d0f14] border border-white/[0.09] p-4 sm:p-5">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <span
+                          title={modelDisplay}
+                          className="font-mono text-xs text-zinc-300 font-medium truncate"
+                        >
+                          TokenFlow · {modelDisplay}
                         </span>
                         {s.running ? (
-                          <span className="font-mono text-[11px] text-emerald-400">
-                            {isHosted ? 'replaying verified stream' : 'streaming metered batches'}
+                          <span className="font-mono text-[11px] text-zinc-300 whitespace-nowrap">
+                            {isHosted ? 'replaying stream…' : 'streaming…'}
                           </span>
                         ) : s.receipt ? (
                           <span
                             role="button"
                             tabIndex={busy ? -1 : 0}
-                            className="chip"
+                            className="chip whitespace-nowrap"
                             onClick={() => {
                               if (!busy) handleNewChat()
                             }}
@@ -906,8 +905,7 @@ export default function DashboardPage() {
                         ) : null}
                       </div>
 
-                      {/* Stream Output Text */}
-                      <div className="rounded-xl bg-[#07090d] border border-white/[0.06] p-4 min-h-[120px] font-mono text-[14px] leading-7 whitespace-pre-wrap break-words text-zinc-100 mb-4">
+                      <div className="rounded-xl bg-[#060709] border border-white/[0.06] p-4 sm:p-5 min-h-[240px] font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words text-zinc-100">
                         {s.text ? (
                           <>
                             {s.text}
@@ -925,44 +923,14 @@ export default function DashboardPage() {
                           </span>
                         )}
                       </div>
-
-                      {/* 6-Cell Telemetry Grid */}
-                      <TelemetryGrid
-                        generated={s.generated}
-                        received={s.n}
-                        acknowledged={s.units}
-                        unacknowledged={s.unacknowledged}
-                        signed={s.signed}
-                        accepted={s.ack}
-                        unit={unit}
-                      />
-
-                      {/* Real-time Escrow Authorization Meter */}
-                      <EscrowMeter
-                        deposit={info?.deposit}
-                        budget={s.budget || budget}
-                        signed={s.signed}
-                        accepted={s.ack}
-                        unit={unit}
-                      />
-
-                      {/* Verified Settlement Receipt & Channel Link */}
-                      <ReceiptCard
-                        receipt={s.receipt}
-                        sessionId={s.id}
-                        status={status}
-                        unit={unit}
-                        channel={s.channel}
-                        channelUrl={s.channelUrl}
-                      />
                     </div>
                   </div>
                 </div>
               </div>
 
               {/* Pinned Bottom Composer Bar */}
-              <div className="flex-none px-5 sm:px-8 pb-4 pt-2 border-t border-white/[0.06] bg-[#0e1218]/90 backdrop-blur-md">
-                <div className="max-w-[820px] mx-auto">
+              <div className="flex-none px-5 sm:px-7 pb-4 pt-2 border-t border-white/[0.06] bg-[#0a0b0f]/92 backdrop-blur-md">
+                <div className="max-w-[700px] mx-auto">
                   {error ? (
                     <p
                       role="alert"
@@ -978,6 +946,80 @@ export default function DashboardPage() {
           )}
         </div>
       </div>
+
+      {/* RIGHT PANE: Live Token Generation, Settlement Statement & Channel Inspector (Codex-style side panel) */}
+      <aside
+        className="tf-inspector w-full lg:w-[324px] xl:w-[344px] flex-none flex flex-col px-4 py-4 lg:h-full overflow-y-auto"
+        aria-label="Live metering, verification and channel settlement"
+      >
+        <div className="flex items-center justify-between gap-2 pb-3 mb-4 border-b border-white/[0.07]">
+          <div className="min-w-0">
+            <div className="text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
+              Live Metering
+            </div>
+            <h2 className="text-[13.5px] font-semibold text-white truncate">
+              Tokens &amp; Settlement
+            </h2>
+          </div>
+          <span className="font-mono text-[10.5px] uppercase tracking-wider px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.09] text-zinc-300 whitespace-nowrap">
+            {info?.network || 'Testnet'}
+          </span>
+        </div>
+
+        <div className="space-y-4 flex-1">
+          {/* 1. Pipeline Stepper */}
+          <div>
+            <div className="text-[10px] font-mono uppercase tracking-[0.15em] text-zinc-500 mb-2">
+              Channel State
+            </div>
+            <PipelineRail
+              status={status}
+              running={Boolean(s.running)}
+              hasReceipt={Boolean(s.receipt)}
+            />
+          </div>
+
+          {/* 2. Live 6-Cell Token & Payment Telemetry (updates in real time beside chat!) */}
+          <div>
+            <div className="text-[10px] font-mono uppercase tracking-[0.15em] text-zinc-500 mb-2">
+              Token Accounting
+            </div>
+            <TelemetryGrid
+              generated={s.generated}
+              received={s.n}
+              acknowledged={s.units}
+              unacknowledged={s.unacknowledged}
+              signed={s.signed}
+              accepted={s.ack}
+              unit={unit}
+            />
+          </div>
+
+          {/* 3. Escrow Utilization Bar */}
+          <EscrowMeter
+            deposit={info?.deposit}
+            budget={s.budget || budget}
+            signed={s.signed}
+            accepted={s.ack}
+            unit={unit}
+          />
+
+          {/* 4. Verified Settlement Receipt & Soroban Channel */}
+          <div>
+            <div className="text-[10px] font-mono uppercase tracking-[0.15em] text-zinc-500 mb-2">
+              Verification &amp; Channel
+            </div>
+            <ReceiptCard
+              receipt={s.receipt}
+              sessionId={s.id}
+              status={status}
+              unit={unit}
+              channel={s.channel}
+              channelUrl={s.channelUrl}
+            />
+          </div>
+        </div>
+      </aside>
     </div>
   )
 }

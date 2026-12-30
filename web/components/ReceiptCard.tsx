@@ -31,26 +31,35 @@ export const ReceiptCard = memo(function ReceiptCard({
   channelUrl,
 }: Props) {
   return (
-    <>
+    <div className="space-y-2.5">
       {receipt ? (
         <div className="receipt">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-            <strong className="font-mono text-xs uppercase tracking-wider text-emerald-300">
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <strong className="font-mono text-[10.5px] uppercase tracking-wider text-emerald-300 truncate">
               Verified settlement · {unit}
             </strong>
-            <span className="font-mono text-[11px] text-emerald-400/80">
-              Channel balance 0
+            <span className="font-mono text-[10px] text-emerald-400/80 whitespace-nowrap">
+              Bal 0
             </span>
           </div>
-          <p className="font-mono text-sm text-zinc-100 tf-num mb-2.5">
-            Paid <span className="text-emerald-300 font-semibold">{receipt.payout}</span>
-            {' · '}Refunded <span className="text-zinc-200 font-semibold">{receipt.refund}</span>
-            {' · '}Fees <span className="text-zinc-400">{receipt.fees}</span>
-          </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="space-y-1 font-mono text-xs text-zinc-200 tf-num mb-3">
+            <div className="flex justify-between gap-2">
+              <span className="text-zinc-400">Paid</span>
+              <span className="text-emerald-300 font-semibold">{receipt.payout}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-zinc-400">Refunded</span>
+              <span className="text-white font-semibold">{receipt.refund}</span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-zinc-400">Fees</span>
+              <span className="text-zinc-300">{receipt.fees}</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
             {receipt.tx.map((t) => (
               <a
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0a0c0f]/80 border border-emerald-500/25 font-mono text-xs text-emerald-300 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#050608]/85 border border-emerald-500/25 font-mono text-[11px] text-emerald-300 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors whitespace-nowrap"
                 key={t.id}
                 href={t.url}
                 target="_blank"
@@ -70,24 +79,41 @@ export const ReceiptCard = memo(function ReceiptCard({
         >
           {status === 'Unknown'
             ? 'Confirmation missing. Reconcile the original transaction.'
-            : 'Waiting for confirmed transfers.'}
+            : 'Waiting for confirmed on-chain transfers…'}
         </p>
-      ) : null}
-      {channelUrl && channel ? (
-        <div className="mt-3 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0a0c0f] border border-white/[0.07]">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 flex-none">
-            Channel
+      ) : (
+        <div className="tf-inset p-3 text-xs text-zinc-500 leading-relaxed">
+          Verified settlement receipt and Stellar Expert links will appear here once a channel
+          closes.
+        </div>
+      )}
+
+      {/* Channel Contract Card — truncates cleanly with ellipsis (...) */}
+      <div className="tf-inset px-3 py-2.5">
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
+            Soroban Channel
           </span>
+          {channelUrl ? (
+            <span className="text-[10px] font-mono text-emerald-400">Testnet ↗</span>
+          ) : null}
+        </div>
+        {channelUrl && channel ? (
           <a
-            className="text-xs font-mono text-emerald-400/90 hover:text-emerald-300 underline decoration-emerald-500/40 underline-offset-2 break-all text-right"
+            title={channel}
+            className="block text-xs font-mono text-zinc-200 hover:text-white underline decoration-white/25 underline-offset-2 truncate"
             target="_blank"
             rel="noreferrer"
             href={channelUrl}
           >
             {channel}
           </a>
-        </div>
-      ) : null}
-    </>
+        ) : (
+          <div className="text-xs font-mono text-zinc-500 truncate">
+            No active channel opened yet
+          </div>
+        )}
+      </div>
+    </div>
   )
 })

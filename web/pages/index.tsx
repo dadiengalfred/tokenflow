@@ -1,5 +1,6 @@
 import Head from 'next/head'
 import Link from 'next/link'
+import { DiamondMark } from '../components/DiamondMark'
 import data from '../lib/recorded-data.json'
 
 function shortHex(s: string, head = 10, tail = 8) {
@@ -48,18 +49,6 @@ const watchMeta = [
   ['02 · Watcher Settles 0.075 XLM', 'Ledger 6,506,635 · 15 ledgers before expiry'],
   ['03 · Buyer Claims 0.925 XLM Refund', 'Ledger 6,506,652 · after deadline 6,506,650'],
 ] as const
-
-function DiamondMark({ className = 'w-5 h-5' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" strokeOpacity="0.9" />
-      <path
-        d="M12 4.5C13.6 8.8 15.2 10.4 19.5 12C15.2 13.6 13.6 15.2 12 19.5C10.4 15.2 8.8 13.6 4.5 12C8.8 10.4 10.4 8.8 12 4.5Z"
-        fill="currentColor"
-      />
-    </svg>
-  )
-}
 
 export default function LandingPage() {
   return (

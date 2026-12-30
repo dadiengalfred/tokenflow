@@ -3,23 +3,23 @@
 @tailwind utilities;
 
 :root {
-  --bg: #08090a;
-  --surface-1: #0d0f12;
-  --surface-2: #12151a;
-  --surface-3: #171b22;
+  --bg: #050608;
+  --surface-1: #0a0b0f;
+  --surface-2: #111318;
+  --surface-3: #171a21;
   --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
-  --ink: #f4f5f7;
-  --ink-2: #9ba3af;
-  --ink-3: #646d7a;
+  --ink: #f5f6f8;
+  --ink-2: #9ba1ae;
+  --ink-3: #636976;
   --accent: #10b981;
   --accent-hi: #34d399;
-  --accent-soft: rgba(16, 185, 129, 0.12);
-  --accent-border: rgba(16, 185, 129, 0.3);
+  --accent-soft: rgba(16, 185, 129, 0.11);
+  --accent-border: rgba(16, 185, 129, 0.28);
   --warn: #f59e0b;
   --warn-hi: #fbbf24;
-  --warn-soft: rgba(245, 158, 11, 0.12);
-  --warn-border: rgba(245, 158, 11, 0.3);
+  --warn-soft: rgba(245, 158, 11, 0.11);
+  --warn-border: rgba(245, 158, 11, 0.28);
   --danger: #dc2626;
   --danger-hi: #ef4444;
   --danger-soft: rgba(239, 68, 68, 0.12);
@@ -35,27 +35,11 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-body {
-  background-image:
-    radial-gradient(ellipse 75% 420px at 50% -140px, rgba(16, 185, 129, 0.095), transparent 72%),
-    radial-gradient(ellipse 35% 240px at 88% 4%, rgba(255, 255, 255, 0.03), transparent 70%);
-  background-repeat: no-repeat;
-}
-
 .tf-panel {
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: 16px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-.tf-panel-elevated {
-  background: linear-gradient(180deg, rgba(16, 185, 129, 0.035), var(--surface-1) 36%);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 16px;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 24px 48px -24px rgba(0, 0, 0, 0.72);
 }
 
 .tf-inset {
@@ -64,68 +48,60 @@ body {
   border-radius: 12px;
 }
 
-/* Dashboard App Shell (Syntrix-inspired atmospheric dark workspace) */
+/* Monochrome Codex/ChatGPT 3-Pane App Shell aligned with Landing Page */
 .tf-shell {
-  background: #090b10;
+  background: #050608;
 }
 
 .tf-sidebar {
-  background: #0b0e14;
+  background: #08090c;
   border-right: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.tf-inspector {
+  background: #08090c;
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
 }
 
 .tf-canvas {
   background:
-    radial-gradient(ellipse 58% 36% at 62% -4%, rgba(20, 184, 166, 0.2), transparent 68%),
-    radial-gradient(ellipse 42% 28% at 44% 2%, rgba(56, 189, 248, 0.11), transparent 66%),
-    #0e1218;
+    radial-gradient(ellipse 65% 36% at 50% -6%, rgba(255, 255, 255, 0.11), transparent 68%),
+    radial-gradient(ellipse 40% 24% at 50% 4%, rgba(255, 255, 255, 0.05), transparent 64%),
+    #0a0b0f;
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.07),
     0 24px 60px -24px rgba(0, 0, 0, 0.85);
 }
 
-.tf-orb {
-  position: relative;
-  border-radius: 9999px;
-  background:
-    radial-gradient(circle at 32% 28%, #e0fff8 0%, #34d399 26%, #0ea5e9 58%, #0c1f35 88%, #060d18 100%);
+.tf-emblem-hero {
+  background: linear-gradient(180deg, rgba(28, 31, 39, 0.95), rgba(14, 16, 21, 0.98));
+  border: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow:
-    inset -6px -8px 16px rgba(4, 12, 24, 0.85),
-    inset 4px 5px 12px rgba(255, 255, 255, 0.55),
-    0 0 36px rgba(20, 184, 166, 0.42),
-    0 0 14px rgba(56, 189, 248, 0.35);
-}
-
-.tf-orb::after {
-  content: '';
-  position: absolute;
-  inset: 14% 22% 52% 18%;
-  border-radius: 9999px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), transparent);
-  filter: blur(1.5px);
+    0 0 46px rgba(255, 255, 255, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
 }
 
 .tf-composer {
-  background: rgba(20, 25, 34, 0.84);
+  background: rgba(17, 19, 24, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 18px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 18px 42px -18px rgba(0, 0, 0, 0.72);
+    0 18px 42px -18px rgba(0, 0, 0, 0.78);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .tf-composer:focus-within {
-  border-color: rgba(52, 211, 153, 0.42);
+  border-color: rgba(255, 255, 255, 0.28);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 0 0 3px rgba(16, 185, 129, 0.12),
-    0 20px 44px -18px rgba(0, 0, 0, 0.78);
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 0 0 3px rgba(255, 255, 255, 0.06),
+    0 20px 44px -18px rgba(0, 0, 0, 0.82);
 }
 
 .tf-starter-card {
-  background: rgba(20, 25, 34, 0.72);
+  background: rgba(15, 17, 22, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 16px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -133,15 +109,15 @@ body {
 }
 
 .tf-starter-card:hover {
-  background: rgba(26, 33, 45, 0.9);
-  border-color: rgba(52, 211, 153, 0.3);
+  background: rgba(22, 25, 32, 0.96);
+  border-color: rgba(255, 255, 255, 0.22);
   transform: translateY(-1px);
 }
 
 .tf-pro-card {
   background:
-    radial-gradient(ellipse 90% 60% at 30% 0%, rgba(45, 212, 191, 0.24), transparent 68%),
-    linear-gradient(180deg, rgba(22, 29, 40, 0.95), rgba(13, 17, 24, 0.98));
+    radial-gradient(ellipse 90% 55% at 50% 0%, rgba(255, 255, 255, 0.11), transparent 68%),
+    linear-gradient(180deg, rgba(19, 21, 27, 0.96), rgba(10, 11, 15, 0.98));
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 16px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -157,18 +133,15 @@ body {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: #061310;
-  background: #f4f7f8;
-  box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.28),
-    0 8px 20px -6px rgba(52, 211, 153, 0.42);
+  color: #050608;
+  background: #ffffff;
+  box-shadow: 0 0 24px rgba(255, 255, 255, 0.18);
   transition: transform 0.12s ease, background 0.15s ease, opacity 0.15s ease;
   cursor: pointer;
 }
 
 .tf-send-btn:hover:not(:disabled) {
-  background: #34d399;
-  color: #03150e;
+  background: #e4e4e7;
 }
 
 .tf-send-btn:active:not(:disabled) {
@@ -188,7 +161,7 @@ body {
 }
 
 .tf-send-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.38;
   cursor: not-allowed;
   box-shadow: none;
 }
@@ -197,10 +170,10 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  padding: 4px 9px;
   border-radius: 999px;
   font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.05em;
   white-space: nowrap;
@@ -228,18 +201,17 @@ body {
 }
 
 .receipt {
-  margin-top: 16px;
-  padding: 14px 16px;
-  border-radius: 13px;
-  background: rgba(16, 185, 129, 0.1);
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.09);
   border: 1px solid rgba(16, 185, 129, 0.28);
   color: var(--ink);
-  font-size: 13px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 
 .receipt-pending {
-  background: rgba(20, 25, 34, 0.72);
+  background: var(--surface-2);
   border-color: var(--border);
   color: var(--ink-2);
 }
@@ -254,13 +226,13 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 4px 10px;
   border-radius: 9999px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
-  color: #c6ced8;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: #d4d4d8;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   cursor: pointer;
   user-select: none;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
@@ -268,8 +240,8 @@ body {
 
 .chip:hover {
   color: #fff;
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .chip-disabled {
@@ -289,7 +261,7 @@ body {
   margin-left: 3px;
   vertical-align: -2px;
   border-radius: 1.5px;
-  background: var(--accent-hi);
+  background: #ffffff;
   animation: tf-blink 1s steps(1) infinite;
 }
 
@@ -304,6 +276,6 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent-hi);
+  outline: 2px solid rgba(255, 255, 255, 0.7);
   outline-offset: 2px;
 }

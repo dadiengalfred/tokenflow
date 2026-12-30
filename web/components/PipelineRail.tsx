@@ -34,10 +34,7 @@ export const PipelineRail = memo(function PipelineRail({
   const isWarning = status === 'Unknown' || status === 'Refund pending' || status === 'Stopped'
 
   return (
-    <div
-      className="grid grid-cols-3 sm:grid-cols-6 gap-2 mb-5"
-      aria-label="Settlement pipeline"
-    >
+    <div className="grid grid-cols-3 gap-1.5" aria-label="Settlement pipeline">
       {STAGES.map((step, idx) => {
         const done = active > idx || (active === 5 && idx === 5)
         const current = active === idx && !done
@@ -45,14 +42,14 @@ export const PipelineRail = memo(function PipelineRail({
           <div
             key={step.key}
             className={
-              'flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs font-mono transition-colors ' +
+              'flex items-center gap-1.5 px-2 py-1.5 rounded-lg border text-[11px] font-mono transition-colors min-w-0 ' +
               (done
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                ? 'bg-white/[0.08] border-white/[0.2] text-white'
                 : current
                   ? isWarning
                     ? 'bg-amber-500/10 border-amber-500/35 text-amber-300'
-                    : 'bg-white/[0.06] border-white/20 text-zinc-100'
-                  : 'bg-[#101216] border-white/[0.06] text-zinc-500')
+                    : 'bg-white/[0.12] border-white/30 text-white'
+                  : 'bg-[#0e1015] border-white/[0.06] text-zinc-500')
             }
           >
             <span
@@ -64,8 +61,8 @@ export const PipelineRail = memo(function PipelineRail({
                     ? isWarning
                       ? 'bg-amber-400'
                       : running
-                        ? 'bg-emerald-400 animate-pulse'
-                        : 'bg-zinc-300'
+                        ? 'bg-white animate-pulse'
+                        : 'bg-zinc-200'
                     : 'bg-zinc-700')
               }
             />
