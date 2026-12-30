@@ -436,7 +436,7 @@ xychart-beta
 | `complete / advance` | 6 | `0` | `0.000` | `0` | `10.88 ms` |
 | `interrupt / batch` | 6 | **`0`** | **`0.000`** | `0` | `4.45 ms` |
 | `interrupt / advance` | 6 | `9,750,000` | `0.975` | `0` | `5.34 ms` |
-| `unpaid / batch` | 6 | **`0`** | **`0.000`** | `25` *(bounded $\le 1$ batch)* | `4.49 ms` |
+| `unpaid / batch` | 6 | **`0`** | **`0.000`** | `25` ($\le 1$ batch) | `4.49 ms` |
 | `unpaid / advance` | 6 | `9,750,000` | `0.975` | `0` | `5.36 ms` |
 | `restart / batch` | 6 | `0` | `0.000` | `0` | `21.88 ms` |
 | `restart / advance` | 6 | `0` | `0.000` | `0` | `14.77 ms` |
