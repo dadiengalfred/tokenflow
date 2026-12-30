@@ -480,6 +480,36 @@ async function tokenizePrompt(template: string, signal: AbortSignal) {
   return input.tokens
 }
 
+// One piece per token. A token that ends partway through a character has an empty
+// piece and the token that completes it carries the character. An unfinished
+// character at the end is dropped, so it is never delivered or billed. The next
+// batch samples it again.
+async function completePrefix(sampled: number[], signal: AbortSignal) {
+  const prefixes: string[] = await Promise.all(
+    sampled.map(async (_, i) => {
+      const tokens = sampled.slice(0, i + 1)
+      return (await (await call('detokenize', { tokens }, signal)).json()).content
+    }),
+  )
+  const pieces: string[] = []
+  let text = '',
+    size = 0
+  for (const [i, decoded] of prefixes.entries()) {
+    assert(typeof decoded === 'string')
+    if (decoded.includes('\ufffd')) {
+      pieces.push('')
+      continue
+    }
+    assert(decoded.startsWith(text), 'unaligned output')
+    pieces.push(decoded.slice(text.length))
+    text = decoded
+    size = i + 1
+  }
+  // A UTF-8 character has at most four bytes, so at most three tokens can wait.
+  assert(sampled.length - size <= 3, 'invalid model text')
+  return { ids: sampled.slice(0, size), pieces: pieces.slice(0, size), text }
+}
+
 export async function generate(
   prompt: string,
   prior: number[],
@@ -501,44 +531,28 @@ export async function generate(
       prompt: [...promptTokens, ...prior],
       n_predict: max,
       temperature: 0,
-      stream: true,
+      // Streamed chunks omit the IDs of tokens that end partway through a
+      // character. The single response always lists every sampled ID.
+      stream: false,
       return_tokens: true,
       cache_prompt: true,
     },
     signal,
   )
-  let pending = '',
-    text = '',
-    done = false,
-    eof = false
-  const ids: number[] = [],
-    pieces: string[] = []
-  for await (const chunk of r.body!.pipeThrough(
-    new TextDecoderStream('utf-8', { fatal: true }),
-  )) {
-    pending += chunk
-    const lines = pending.split('\n')
-    pending = lines.pop()!
-    for (const line of lines) {
-      if (!line.startsWith('data:')) continue
-      const d = JSON.parse(line.slice(5))
-      if (d.stop) {
-        done = true
-        eof = d.stop_type === 'eos'
-        console.log('provider sampled', d.tokens_predicted, 'stop', d.stop_type)
-        continue
-      }
-      assert(Array.isArray(d.tokens))
-      for (const id of d.tokens)
-        if (id !== 151645 && id !== 151643) ids.push(id)
-      text += d.content
-      if (d.tokens.length === 1 && d.tokens[0] < 151643) pieces.push(d.content)
-      assert(ids.length <= max)
-    }
-  }
-  assert(done && (eof || ids.length === max), 'incomplete stream')
+  const d = await r.json()
+  const eof = d.stop_type === 'eos'
+  console.log('provider sampled', d.tokens_predicted, 'stop', d.stop_type)
+  assert(Array.isArray(d.tokens) && typeof d.content === 'string')
+  const sampled: number[] = d.tokens.filter(
+    (id: number) => id !== 151645 && id !== 151643,
+  )
+  assert(
+    sampled.length <= max && (eof || sampled.length === max),
+    'incomplete response',
+  )
+  const { ids, text, pieces } = await completePrefix(sampled, signal)
+  assert(d.content.startsWith(text), 'unaligned output')
   if (ids.length) await reconstruct(ids, text)
-  else assert(!text && eof)
   assert(
     pieces.length === ids.length && pieces.join('') === text,
     'unaligned output',

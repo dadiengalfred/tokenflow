@@ -227,3 +227,110 @@ test('short first batch reaches the entire cap without losing final tokens', () 
   }
   expect(m.status()).toMatchObject({ state: 'CAP', i: 41, total: '10000000' })
 })
+
+import { vi, describe, afterEach } from 'vitest'
+import { generate } from './model.ts'
+describe('local Qwen characters split across tokens', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+  const party = [...Buffer.from('🎉')]
+  const split = [[...Buffer.from(' '), party[0], party[1]], [party[2]], [party[3]]]
+  const word = (s: string) => [...Buffer.from(s)]
+  // Token ID i + 1 decodes to script[i]. The prompt is the single token 999.
+  function llama(script: number[][], eos = true) {
+    const real = globalThis.fetch
+    const decode = (ids: number[]) =>
+      Buffer.from(ids.flatMap((id) => script[id - 1])).toString()
+    vi.stubGlobal('fetch', async (url: string, init: any) => {
+      if (!String(url).startsWith('http://127.0.0.1:8091/')) return real(url, init)
+      const body = JSON.parse(init.body)
+      if (url.endsWith('/tokenize')) return Response.json({ tokens: [999] })
+      if (url.endsWith('/detokenize'))
+        return Response.json({ content: decode(body.tokens) })
+      expect(body).toMatchObject({ stream: false, return_tokens: true })
+      const start = body.prompt.length - 1
+      const ids = script.map((_, i) => i + 1).slice(start, start + body.n_predict)
+      const end = eos && ids.length < body.n_predict
+      return Response.json({
+        content: decode(ids),
+        tokens: end ? [...ids, 151645] : ids,
+        tokens_predicted: ids.length + Number(end),
+        stop_type: end ? 'eos' : 'limit',
+      })
+    })
+  }
+  const run = (prior: number[], max: number) =>
+    generate('party', prior, max, new AbortController().signal)
+
+  test('emoji inside a batch keeps every token ID and one piece per token', async () => {
+    llama([word('Yay'), ...split, word('!')])
+    expect(await run([], 25)).toEqual({
+      ids: [1, 2, 3, 4, 5],
+      text: 'Yay 🎉!',
+      eof: true,
+      pieces: ['Yay', '', '', ' 🎉', '!'],
+    })
+  })
+  test('emoji cut by the batch limit is left for the next batch', async () => {
+    llama([word('Yay'), ...split, word('!')])
+    const first = await run([], 3)
+    expect(first).toEqual({ ids: [1], text: 'Yay', eof: false, pieces: ['Yay'] })
+    expect(await run(first.ids, 25)).toMatchObject({ ids: [2, 3, 4, 5], text: ' 🎉!' })
+  })
+  test('no room for a whole character yields no billable output', async () => {
+    llama(split)
+    expect(await run([], 2)).toEqual({ ids: [], text: '', eof: false, pieces: [] })
+  })
+  test('invalid bytes and short responses are still rejected', async () => {
+    llama([[0xff], ...Array(5).fill(word('a'))])
+    await expect(run([], 6)).rejects.toThrow('invalid model text')
+    llama([word('a')], false)
+    await expect(run([], 6)).rejects.toThrow('incomplete response')
+  })
+  test('delivery bills each emoji token once across the 6-token boundary', async () => {
+    vi.stubEnv('TF_LOCAL', '1')
+    // Five words, then an emoji whose first token is the sixth of batch one.
+    const script = [...Array(5).fill(word('a')), ...split, word('!')]
+    llama(script)
+    const { t, k } = setup(40)
+    const terms = {
+      ...t,
+      count: 41,
+      inference: { model, tokenizer, promptHash: sha('party'), price: '10000' },
+    }
+    const fresh = mkdtempSync(tmpdir() + '/tf-emoji-')
+    const best = await deliver(fresh, terms, k, 0, async () => true, 'party')
+    const m = meter(fresh + '/gateway.sqlite', terms)
+    expect(m.history().map((b) => [b.text, b.units])).toEqual([
+      ['aaaaa', 5],
+      [' 🎉!', 4],
+    ])
+    expect(best?.amount).toBe(90000n)
+    expect(m.status().state).toBe('COMPLETE')
+    m.close()
+  })
+})
+
+import { stoppedReplay } from './web/lib/replay.ts'
+test('a replay stopped early keeps its counters and shows no receipt', () => {
+  const playing = {
+    id: 'run',
+    status: 'Receiving',
+    running: true,
+    n: 5,
+    units: 0,
+    ack: '0.000',
+    receipt: { payout: '0.050' } as object | null,
+  }
+  expect(stoppedReplay(playing)).toEqual({
+    ...playing,
+    running: false,
+    cancel: true,
+    settling: false,
+    status: 'Stopped',
+    receipt: null,
+  })
+  expect(playing.receipt).toEqual({ payout: '0.050' })
+})

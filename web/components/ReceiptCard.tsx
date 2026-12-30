@@ -15,6 +15,7 @@ type Receipt = {
 
 type Props = {
   receipt?: Receipt | null
+  replayStopped?: boolean
   sessionId?: string
   status: string
   unit?: string
@@ -24,6 +25,7 @@ type Props = {
 
 export const ReceiptCard = memo(function ReceiptCard({
   receipt,
+  replayStopped,
   sessionId,
   status,
   unit,
@@ -77,7 +79,9 @@ export const ReceiptCard = memo(function ReceiptCard({
             (status === 'Unknown' ? 'receipt-warn' : 'receipt-pending')
           }
         >
-          {status === 'Unknown'
+          {replayStopped
+            ? 'Replay stopped early. Play it to the end to see the recorded receipt.'
+            : status === 'Unknown'
             ? 'Confirmation missing. Reconcile the original transaction.'
             : 'Waiting for confirmed on-chain transfers…'}
         </p>

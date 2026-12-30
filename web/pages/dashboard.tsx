@@ -8,6 +8,7 @@ import { TelemetryGrid } from '../components/TelemetryGrid'
 import { ReceiptCard } from '../components/ReceiptCard'
 import { SessionSidebar, type HistoryItem } from '../components/SessionSidebar'
 import recorded from '../lib/recorded-data.json'
+import { stoppedReplay } from '../lib/replay'
 
 const ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null
 const EXPLORER = 'https://stellar.expert/explorer/testnet/'
@@ -614,18 +615,11 @@ export default function DashboardPage() {
   const stopHostedReplay = useCallback(() => {
     replayCancelRef.current = true
     clearReplayTimers()
-    const run = recorded.runs[selectedRunKey]
-    setSession((prev: any) => ({
-      ...prev,
-      running: false,
-      cancel: true,
-      settling: false,
-      status: 'Stopped',
-      receipt: buildRecordedSession(run).receipt,
-    }))
-  }, [clearReplayTimers, selectedRunKey])
+    setSession(stoppedReplay)
+  }, [clearReplayTimers])
 
   const isHosted = envMode === 'hosted'
+  const replayStopped = isHosted && !s.running && s.status === 'Stopped'
   const locked = isHosted
     ? Boolean(s.running)
     : Boolean(s.running || (s.id && !s.receipt))
@@ -1128,7 +1122,7 @@ export default function DashboardPage() {
                         ) : null}
                       </div>
 
-                      {!s.running && s.receipt ? (
+                      {!s.running && (s.receipt || replayStopped) ? (
                         <span
                           role="button"
                           tabIndex={busy ? -1 : 0}
@@ -1253,6 +1247,7 @@ export default function DashboardPage() {
             </div>
             <ReceiptCard
               receipt={s.receipt}
+              replayStopped={replayStopped}
               sessionId={s.id}
               status={status}
               unit={unit}
