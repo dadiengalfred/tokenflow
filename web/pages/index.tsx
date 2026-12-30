@@ -3,6 +3,7 @@ import { PipelineRail } from '../components/PipelineRail'
 import { EscrowMeter } from '../components/EscrowMeter'
 import { TelemetryGrid } from '../components/TelemetryGrid'
 import { ReceiptCard } from '../components/ReceiptCard'
+import { SessionSidebar, type HistoryItem } from '../components/SessionSidebar'
 
 const PRESETS = [
   {
@@ -24,6 +25,11 @@ const ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null
 function sessionSignature(d: any) {
   if (!d) return ''
   const txLen = d.receipt?.tx?.length ?? 0
+  const histSig = Array.isArray(d.history)
+    ? d.history
+        .map((h: HistoryItem) => `${h.id}:${h.status}:${h.units}:${h.hasReceipt ? 1 : 0}`)
+        .join(',')
+    : ''
   return [
     d.id ?? '',
     d.status ?? '',
@@ -40,6 +46,7 @@ function sessionSignature(d: any) {
     d.channel ?? '',
     txLen,
     d.receipt?.payout ?? '',
+    histSig,
   ].join('|')
 }
 
@@ -62,8 +69,10 @@ export default function Home() {
   const posting = useRef(false)
   const sequence = useRef(0)
   const initialized = useRef(false)
+  const lastHydratedId = useRef<string | undefined>(undefined)
   const lastSig = useRef('')
   const runningRef = useRef(false)
+  const defaultDepositRef = useRef('1.000')
 
   const fetchInfo = useCallback(async () => {
     try {
@@ -74,6 +83,7 @@ export default function Home() {
       })
       if (!r.ok) throw Error()
       const data = await r.json()
+      defaultDepositRef.current = data.deposit
       setInfo((prev: any) =>
         prev &&
         prev.ready === data.ready &&
@@ -92,7 +102,10 @@ export default function Home() {
   }, [])
 
   const call = useCallback(
-    async (action?: string, currentPrompt?: string, currentBudget?: string) => {
+    async (
+      action?: string,
+      opts?: { prompt?: string; budget?: string; sessionId?: string },
+    ) => {
       if (posting.current) return
       const seq = ++sequence.current
       if (action) {
@@ -109,9 +122,10 @@ export default function Home() {
           body: action
             ? JSON.stringify({
                 action,
-                prompt: currentPrompt ?? '',
+                prompt: opts?.prompt ?? '',
                 mode: 'qwen',
-                budget: currentBudget ?? '',
+                budget: opts?.budget ?? '',
+                sessionId: opts?.sessionId,
               })
             : undefined,
         })
@@ -185,11 +199,17 @@ export default function Home() {
     }
   }, [call, fetchInfo])
 
+  // Sync prompt & budget only when switching between sessions or clearing to a new chat
   useEffect(() => {
+    if (s.id === lastHydratedId.current) return
+    lastHydratedId.current = s.id
     if (s.id) {
-      setPrompt(s.prompt)
-      setBudget(s.budget)
+      setPrompt(s.prompt ?? '')
+      setBudget(s.budget ?? defaultDepositRef.current)
       initialized.current = true
+    } else {
+      setPrompt('')
+      setBudget(defaultDepositRef.current)
     }
   }, [s.id, s.prompt, s.budget])
 
@@ -201,17 +221,29 @@ export default function Home() {
   const unit = info?.currency
   const status = s.status || 'Connecting'
   const badgeTone = statusBadgeTone(status, Boolean(s.receipt))
+  const history: HistoryItem[] = Array.isArray(s.history) ? s.history : []
 
   const handleAction = () => {
     const action = s.running ? 'stop' : locked ? 'resume' : 'start'
-    call(action, prompt, budget)
+    call(action, { prompt, budget })
   }
+
+  const handleNewChat = useCallback(() => {
+    call('new')
+  }, [call])
+
+  const handleSelectSession = useCallback(
+    (sessionId: string) => {
+      call('select', { sessionId })
+    },
+    [call],
+  )
 
   return (
     <div className="min-h-[100dvh] flex flex-col">
       {/* Topbar */}
       <header className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#08090a]/85 backdrop-blur-md">
-        <div className="max-w-6xl mx-auto px-5 sm:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="max-w-[1360px] mx-auto px-5 sm:px-6 h-14 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-lg flex items-center justify-center bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex-none">
               <svg
@@ -238,7 +270,15 @@ export default function Home() {
               Supervised Local Session
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
+            <a
+              href="https://dadiengalfred.github.io/tokenflow/"
+              target="_blank"
+              rel="noreferrer"
+              className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 bg-white/[0.04] border border-white/[0.09] hover:bg-white/[0.08] hover:text-zinc-100 transition-colors"
+            >
+              Recorded Replay ↗
+            </a>
             <span className="badge uppercase">
               <span
                 className={
@@ -252,15 +292,17 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="max-w-6xl w-full mx-auto px-5 sm:px-6 pt-8 pb-14 flex-1">
+      <main className="max-w-[1360px] w-full mx-auto px-5 sm:px-6 pt-7 pb-14 flex-1">
         {/* Hero Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
           <div>
             <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-widest text-emerald-400 mb-2">
               <span>Batch-Acknowledged Inference</span>
               {s.id ? (
                 <span className="text-zinc-500">· Run {s.id.slice(0, 8)}</span>
-              ) : null}
+              ) : (
+                <span className="text-zinc-500">· Fresh Session</span>
+              )}
             </div>
             <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.035em] text-zinc-100 leading-tight">
               Pay for the output you accept.
@@ -282,9 +324,21 @@ export default function Home() {
           hasReceipt={Boolean(s.receipt)}
         />
 
-        {/* Workspace Grid */}
-        <section className="grid lg:grid-cols-[370px_minmax(0,1fr)] gap-5 items-start">
-          {/* Left Control Panel */}
+        {/* 3-Column Workbench: History Rail | Session Setup | Live Response Console */}
+        <section className="grid xl:grid-cols-[252px_350px_minmax(0,1fr)] lg:grid-cols-[340px_minmax(0,1fr)] gap-5 items-start">
+          {/* Session History Sidebar */}
+          <div className="lg:col-span-2 xl:col-span-1">
+            <SessionSidebar
+              history={history}
+              activeId={s.id}
+              locked={locked}
+              busy={busy}
+              onNew={handleNewChat}
+              onSelect={handleSelectSession}
+            />
+          </div>
+
+          {/* Session Setup Control Panel */}
           <article className="tf-panel p-5 sm:p-6">
             <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08]">
               <h2 className="text-sm font-mono uppercase tracking-wider text-zinc-200 font-semibold">
@@ -452,6 +506,23 @@ export default function Home() {
                   <span className="text-[11px] font-mono text-emerald-400">
                     live stream
                   </span>
+                ) : s.receipt ? (
+                  <span
+                    role="button"
+                    tabIndex={busy ? -1 : 0}
+                    className="chip"
+                    onClick={() => {
+                      if (!busy) handleNewChat()
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.key === 'Enter' || e.key === ' ') && !busy) {
+                        e.preventDefault()
+                        handleNewChat()
+                      }
+                    }}
+                  >
+                    + Start new chat
+                  </span>
                 ) : null}
               </div>
               <span role="status" className={`badge ${badgeTone}`}>
@@ -460,7 +531,7 @@ export default function Home() {
             </div>
 
             {/* Stream Output Terminal */}
-            <div className="my-4 rounded-xl bg-[#07080a] border border-white/[0.07] p-4 sm:p-5 min-h-[210px] flex-1 font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words text-zinc-100">
+            <div className="my-4 rounded-xl bg-[#07080a] border border-white/[0.07] p-4 sm:p-5 min-h-[220px] flex-1 font-mono text-[14.5px] leading-7 whitespace-pre-wrap break-words text-zinc-100">
               {s.text ? (
                 <>
                   {s.text}

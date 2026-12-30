@@ -141,6 +141,14 @@ a:focus-visible,summary:focus-visible{outline:2px solid var(--accent-hi);outline
   padding:6px 10px;border-radius:8px;white-space:nowrap;
 }
 .top-nav a:hover{color:var(--ink);background:var(--surface-2)}
+.top-nav a.nav-dash{
+  margin-left:6px;
+  color:var(--accent-hi);
+  background:var(--accent-soft);
+  border:1px solid var(--accent-border);
+  font-weight:600;
+}
+.top-nav a.nav-dash:hover{background:rgba(16,185,129,.2);color:#6ee7b7}
 
 /* Shell */
 .wrap{max-width:1160px;margin:0 auto;padding:44px 24px 84px}
@@ -661,6 +669,7 @@ doc = f"""<!doctype html>
       <a href="#watch">Watcher</a>
       <a href="#policy">Policy</a>
       <a href="#verify">Verify</a>
+      <a class="nav-dash" href="http://127.0.0.1:3064/">Live Dashboard ↗</a>
     </nav>
   </div>
 </header>
@@ -672,9 +681,9 @@ doc = f"""<!doctype html>
       <h1>{total_gen} tokens generated.<span class="line-accent"><em>{total_ack}</em> paid for.</span></h1>
       <p class="lead">Real {esc(model_label)} inference settled over a Soroban one-way payment channel, interrupted mid-stream before the third acknowledgment. Zero wallet required; nothing executes or signs in this page.</p>
       <div class="cta-row">
-        <a class="btn-primary" href="#ack">Inspect signed ACKs ↓</a>
-        <a class="btn-ghost" href="https://stellar.expert/explorer/testnet/tx/{close_tx['id']}" rel="noreferrer">Verify close on Stellar Expert ↗</a>
-        <a class="btn-ghost" href="#verify">Reproduce offline</a>
+        <a class="btn-primary" href="http://127.0.0.1:3064/">Launch Live Dashboard ↗</a>
+        <a class="btn-ghost" href="#ack">Inspect signed ACKs ↓</a>
+        <a class="btn-ghost" href="https://stellar.expert/explorer/testnet/tx/{close_tx['id']}" rel="noreferrer">Verify close tx ↗</a>
       </div>
       <p class="hero-note">{signed_batches} signed batches × 25 tokens × 0.001 XLM. Generated tokens do not establish delivery: the buyer pays strictly for acknowledged batches, while the provider bounds unpaid exposure to at most one unacknowledged offer.</p>
     </div>
