@@ -1,0 +1,93 @@
+{
+  "mode": "cut",
+  "network": {
+    "friendbotUrl": "https://friendbot.stellar.org/",
+    "passphrase": "Test SDF Network ; September 2015",
+    "protocolVersion": 30
+  },
+  "terms": {
+    "session": "e6e0ab75-7baa-4999-8da3-a3a5a74df3db",
+    "request": "e6e0ab75-7baa-4999-8da3-a3a5a74df3db-qwen",
+    "inference": {
+      "model": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "tokenizer": "Qwen2.5-0.5B-Instruct-GGUF/Q4_K_M@342d6125bcda31f8bbda5df4a74afcf4b2d8c681",
+      "promptHash": "9d18d7d947dce3ac120b02744fbde8eb017b7670db25d6b9e57091dc76aad078",
+      "price": "10000"
+    },
+    "channel": "CBXZ3IXNDL4PQDLQT6LB5KWLMKKGY4GHMQY3WZNWYWKB27TBEVO7MN2A",
+    "recipient": "GD3I5ASF7O4YEXB4WQFUHKXQEQRGQOSNFN3MAMNAK5PLL4JXAVXTZ7F7",
+    "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "signer": "GCLASIDCRREY6DSUK6MFCKIZ3QCS56FKA72UBRCUF32Z5HWGNJARZW3V",
+    "limit": 1000,
+    "count": 40
+  },
+  "from": "GB5N4FJW64O32CMIANG55EZ3H7EEMITIXMTO27NIKGKVRF6EF3CTXO3S",
+  "wasm": "378bd865ccc9c413bb3402c8ad2452220eb1afd7d723834a63da6f9f209da594",
+  "before": {
+    "buyer": "100000000000",
+    "merchant": "100000000000",
+    "ledger": 6506626
+  },
+  "funded": {
+    "buyer": "99989710822",
+    "merchant": "100000000000",
+    "ledger": 6506628
+  },
+  "after": {
+    "ledger": 6506631,
+    "buyer": "99999460822",
+    "merchant": "100000220877"
+  },
+  "amount": "250000",
+  "payout": "250000",
+  "refund": "9750000",
+  "merchantFees": "29123",
+  "buyerFees": "0",
+  "final": {
+    "balance": "0",
+    "withdrawn": "250000",
+    "deposited": "250000",
+    "refundWaitingPeriod": 17280,
+    "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "from": "GB5N4FJW64O32CMIANG55EZ3H7EEMITIXMTO27NIKGKVRF6EF3CTXO3S",
+    "to": "GD3I5ASF7O4YEXB4WQFUHKXQEQRGQOSNFN3MAMNAK5PLL4JXAVXTZ7F7",
+    "closeEffectiveAtLedger": 6506631,
+    "closeStatusLedger": 6506631,
+    "currentLedger": 6506631
+  },
+  "transactions": [
+    {
+      "id": "4efdb0180260a98b8c75c754cd6aa69b825afd485338cb2fa26ad8c2fc073878",
+      "fee": "57512",
+      "ledger": 6506627
+    },
+    {
+      "id": "e6cc07fb82e008843f46333ee5f0ba027166396c2553710439c044f0c8b0ac23",
+      "fee": "231666",
+      "ledger": 6506628
+    },
+    {
+      "id": "6ea0e0ade9af5b4bb61c06d1c49d73ca6cc418d0542f4b87f63ced84d08ccccb",
+      "fee": "29123",
+      "ledger": 6506631
+    }
+  ],
+  "events": [
+    [
+      "GB5N4FJW64O32CMIANG55EZ3H7EEMITIXMTO27NIKGKVRF6EF3CTXO3S",
+      "CBXZ3IXNDL4PQDLQT6LB5KWLMKKGY4GHMQY3WZNWYWKB27TBEVO7MN2A",
+      "10000000"
+    ],
+    [
+      "CBXZ3IXNDL4PQDLQT6LB5KWLMKKGY4GHMQY3WZNWYWKB27TBEVO7MN2A",
+      "GD3I5ASF7O4YEXB4WQFUHKXQEQRGQOSNFN3MAMNAK5PLL4JXAVXTZ7F7",
+      "250000"
+    ],
+    [
+      "CBXZ3IXNDL4PQDLQT6LB5KWLMKKGY4GHMQY3WZNWYWKB27TBEVO7MN2A",
+      "GB5N4FJW64O32CMIANG55EZ3H7EEMITIXMTO27NIKGKVRF6EF3CTXO3S",
+      "9750000"
+    ]
+  ],
+  "signature": "263e5394db51710b6a3fed0cff6d17cd3ac384696a0d32977d73590a55b5030a3f0b16e828357b6652e28950f3a4e12161eb356b01b4e313409c3cd4a4218d03"
+}

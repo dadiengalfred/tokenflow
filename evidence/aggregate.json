@@ -1,0 +1,50 @@
+{
+  "complete / batch": {
+    "n": 6,
+    "excess": "0",
+    "unpaid": 0,
+    "medianMs": 15.27
+  },
+  "complete / advance": {
+    "n": 6,
+    "excess": "0",
+    "unpaid": 0,
+    "medianMs": 10.88
+  },
+  "interrupt / batch": {
+    "n": 6,
+    "excess": "0",
+    "unpaid": 0,
+    "medianMs": 4.45
+  },
+  "interrupt / advance": {
+    "n": 6,
+    "excess": "9750000",
+    "unpaid": 0,
+    "medianMs": 5.34
+  },
+  "unpaid / batch": {
+    "n": 6,
+    "excess": "0",
+    "unpaid": 25,
+    "medianMs": 4.49
+  },
+  "unpaid / advance": {
+    "n": 6,
+    "excess": "9750000",
+    "unpaid": 0,
+    "medianMs": 5.36
+  },
+  "restart / batch": {
+    "n": 6,
+    "excess": "0",
+    "unpaid": 0,
+    "medianMs": 21.88
+  },
+  "restart / advance": {
+    "n": 6,
+    "excess": "0",
+    "unpaid": 0,
+    "medianMs": 14.77
+  }
+}

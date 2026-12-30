@@ -1,0 +1,83 @@
+[
+  {
+    "batch": {
+      "terms": {
+        "session": "366dd01b-f78b-460b-8b86-a4b8247afeab",
+        "request": "366dd01b-f78b-460b-8b86-a4b8247afeab-fixture",
+        "channel": "CBW3OYEETBM6ZDEJKZO6VVXFMLXXXWTPB7I5VIBCXV7RJMXLQILVWVVK",
+        "recipient": "GAP3DOXQB3YOATTEAU5RPWPTIIU6FRXYP5GBW2NXTDPZFHNXSWR53A77",
+        "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "signer": "GB2T2PPHAGED2FSJGIELCY6RWV4NOGAWYQW3FL4VVMDCALJEUHRYS274",
+        "limit": 1000,
+        "count": 3
+      },
+      "index": 1,
+      "text": "A quiet river flows benea",
+      "digest": "834bf91accb5f4f30e880c0b3c34ec9d244ec8a8a9c2ce4b3ecb0daa4f688e50",
+      "previous": "0",
+      "units": 25,
+      "amount": "250000",
+      "challenge": "Payment id=\"b955465b-2604-405b-b88a-a45ea61bf177\", realm=\"tokenflow.local\", method=\"stellar\", intent=\"channel\", request=\"eyJhbW91bnQiOiIyNTAwMDAiLCJjaGFubmVsIjoiQ0JXM09ZRUVUQk02WkRFSktaTzZWVlhGTUxYWFhXVFBCN0k1VklCQ1hWN1JKTVhMUUlMVldWVksiLCJleHRlcm5hbElkIjoiMzY2ZGQwMWItZjc4Yi00NjBiLThiODYtYTRiODI0N2FmZWFiLWZpeHR1cmUiLCJtZXRob2REZXRhaWxzIjp7ImN1bXVsYXRpdmVBbW91bnQiOiIwIiwibmV0d29yayI6InN0ZWxsYXI6dGVzdG5ldCIsInJlZmVyZW5jZSI6IjgzNGJmOTFhY2NiNWY0ZjMwZTg4MGMwYjNjMzRlYzlkMjQ0ZWM4YThhOWMyY2U0YjNlY2IwZGFhNGY2ODhlNTAifX0\""
+    },
+    "binding": "e4260b43cdcf9e72acd5bc9394f95007b6eb7d75eec8d06ef0f0e01563fbf87a246e915d9ee3992001dd11d3d3efd38919ecff973b92bb9601340afde0323e06",
+    "payload": {
+      "action": "voucher",
+      "amount": "250000",
+      "signature": "09ce0ce1971e7fa982f1e8f916f871dc5727033435ece44f744a6cfb11df0b5d95bc24a98f06dd103c0f4c227ef5b4b425cc39f5d4ccbf0262ab67fe69a5fd02"
+    }
+  },
+  {
+    "batch": {
+      "terms": {
+        "session": "366dd01b-f78b-460b-8b86-a4b8247afeab",
+        "request": "366dd01b-f78b-460b-8b86-a4b8247afeab-fixture",
+        "channel": "CBW3OYEETBM6ZDEJKZO6VVXFMLXXXWTPB7I5VIBCXV7RJMXLQILVWVVK",
+        "recipient": "GAP3DOXQB3YOATTEAU5RPWPTIIU6FRXYP5GBW2NXTDPZFHNXSWR53A77",
+        "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "signer": "GB2T2PPHAGED2FSJGIELCY6RWV4NOGAWYQW3FL4VVMDCALJEUHRYS274",
+        "limit": 1000,
+        "count": 3
+      },
+      "index": 2,
+      "text": "th the stars. 🌊 A quiet r",
+      "digest": "0bbfd57a7326c36c9cb46d76d32d31e411a474cb787ce5baaf4532603846029c",
+      "previous": "250000",
+      "units": 25,
+      "amount": "500000",
+      "challenge": "Payment id=\"1ad2564e-c2bd-461f-9a75-2d71d57e471f\", realm=\"tokenflow.local\", method=\"stellar\", intent=\"channel\", request=\"eyJhbW91bnQiOiIyNTAwMDAiLCJjaGFubmVsIjoiQ0JXM09ZRUVUQk02WkRFSktaTzZWVlhGTUxYWFhXVFBCN0k1VklCQ1hWN1JKTVhMUUlMVldWVksiLCJleHRlcm5hbElkIjoiMzY2ZGQwMWItZjc4Yi00NjBiLThiODYtYTRiODI0N2FmZWFiLWZpeHR1cmUiLCJtZXRob2REZXRhaWxzIjp7ImN1bXVsYXRpdmVBbW91bnQiOiIyNTAwMDAiLCJuZXR3b3JrIjoic3RlbGxhcjp0ZXN0bmV0IiwicmVmZXJlbmNlIjoiMGJiZmQ1N2E3MzI2YzM2YzljYjQ2ZDc2ZDMyZDMxZTQxMWE0NzRjYjc4N2NlNWJhYWY0NTMyNjAzODQ2MDI5YyJ9fQ\""
+    },
+    "binding": "2844dd8402fc5694fb4aeecffb434e965660f4e5be6b23b35a25afe943d2175f2870c2ea5a75e5c3adfa0de3cbd90c2c879bf2931aaf41e58e6f6b430932870e",
+    "payload": {
+      "action": "voucher",
+      "amount": "500000",
+      "signature": "72e56aecd8ea0c875dcd645e3d0326794fed48c82fea204b49ae06c19b6ffd7b49eab6dd36a45fcd14857d1e24aaed2b1a6dc936ed127a984dbbde64b9d94104"
+    }
+  },
+  {
+    "batch": {
+      "terms": {
+        "session": "366dd01b-f78b-460b-8b86-a4b8247afeab",
+        "request": "366dd01b-f78b-460b-8b86-a4b8247afeab-fixture",
+        "channel": "CBW3OYEETBM6ZDEJKZO6VVXFMLXXXWTPB7I5VIBCXV7RJMXLQILVWVVK",
+        "recipient": "GAP3DOXQB3YOATTEAU5RPWPTIIU6FRXYP5GBW2NXTDPZFHNXSWR53A77",
+        "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+        "signer": "GB2T2PPHAGED2FSJGIELCY6RWV4NOGAWYQW3FL4VVMDCALJEUHRYS274",
+        "limit": 1000,
+        "count": 3
+      },
+      "index": 3,
+      "text": "iver flows beneath the st",
+      "digest": "17197c8fe395e6d46998081c4c34d467cb14677a39cc04049038bfab14e67628",
+      "previous": "500000",
+      "units": 25,
+      "amount": "750000",
+      "challenge": "Payment id=\"868b3fc4-3c14-4934-90c4-23daf629b9f7\", realm=\"tokenflow.local\", method=\"stellar\", intent=\"channel\", request=\"eyJhbW91bnQiOiIyNTAwMDAiLCJjaGFubmVsIjoiQ0JXM09ZRUVUQk02WkRFSktaTzZWVlhGTUxYWFhXVFBCN0k1VklCQ1hWN1JKTVhMUUlMVldWVksiLCJleHRlcm5hbElkIjoiMzY2ZGQwMWItZjc4Yi00NjBiLThiODYtYTRiODI0N2FmZWFiLWZpeHR1cmUiLCJtZXRob2REZXRhaWxzIjp7ImN1bXVsYXRpdmVBbW91bnQiOiI1MDAwMDAiLCJuZXR3b3JrIjoic3RlbGxhcjp0ZXN0bmV0IiwicmVmZXJlbmNlIjoiMTcxOTdjOGZlMzk1ZTZkNDY5OTgwODFjNGMzNGQ0NjdjYjE0Njc3YTM5Y2MwNDA0OTAzOGJmYWIxNGU2NzYyOCJ9fQ\""
+    },
+    "binding": "7c98c211e5c0ae43f1b476f66b42968deb723b6c5c26ff99f8f23882156aee2c892804920f00083e1d6b4050a294bc263ef7a84fb1340b17cb6bad788e900c0e",
+    "payload": {
+      "action": "voucher",
+      "amount": "750000",
+      "signature": "8505c387d171098522a3cf302d648bbbdf46217f71a67784f7104fc828181885f43502cf48194dcf59e317a3c5d58443d47f7492301f3135df9b50ce513d2602"
+    }
+  }
+]

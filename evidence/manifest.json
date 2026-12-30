@@ -1,0 +1,101 @@
+{
+  "network": "stellar:testnet",
+  "unit": "stroop",
+  "runs": [
+    {
+      "file": "366dd01b-f78b-460b-8b86-a4b8247afeab.json",
+      "mode": "watch",
+      "channel": "CBW3OYEETBM6ZDEJKZO6VVXFMLXXXWTPB7I5VIBCXV7RJMXLQILVWVVK",
+      "accepted": 3,
+      "generated": 3,
+      "payout": "750000",
+      "refund": "9250000",
+      "transactions": [
+        {
+          "id": "4062e035731f63b2e1420898b4c97462fe124fceb1b01ac9d7a78e1e43456862",
+          "fee": "57512",
+          "ledger": 6506627
+        },
+        {
+          "id": "3620d454cfd910682105bae509432e21f48b69b2f1f501d9847f9e397ce2e48a",
+          "fee": "231666",
+          "ledger": 6506628
+        },
+        {
+          "id": "860b83574e5a840ff885409e8ffdcaef9cda45c503af4ee85f023bc558f0abbd",
+          "fee": "11681",
+          "ledger": 6506634
+        },
+        {
+          "id": "b98afc8bca44890136761b5baf5afde46050b6813f50bfbe86bd2d5bdfd03e40",
+          "fee": "17530",
+          "ledger": 6506635
+        },
+        {
+          "id": "7f75f4c65dcbd72269e21260a1618f59955d35ebeee44e5c4e0934771a5d5ece",
+          "fee": "6640",
+          "ledger": 6506652
+        }
+      ]
+    },
+    {
+      "file": "44363a3e-542d-4fba-a0f6-fa3730c3343e.json",
+      "mode": "story",
+      "channel": "CAUA6HSFGARGLPQ3RGCGMJ4TIIMLRN6K3JTQQMEOCPJCK34MD3JVJHEP",
+      "accepted": 2,
+      "generated": 3,
+      "payout": "500000",
+      "refund": "9500000",
+      "transactions": [
+        {
+          "id": "90487e1c9127ef073bfdc4b44e91df763867e9210c6869eb038a9e47482a181a",
+          "fee": "57512",
+          "ledger": 6506647
+        },
+        {
+          "id": "ce1b9e3783f0d6e909358825a91177628b50fa2169e20efb1cac70452d4e3bf0",
+          "fee": "231666",
+          "ledger": 6506648
+        },
+        {
+          "id": "999a62a0ffeaae46be122eed958906d5316ec9825c911ad87cdc44e179712c27",
+          "fee": "29123",
+          "ledger": 6506652
+        }
+      ]
+    },
+    {
+      "file": "e6e0ab75-7baa-4999-8da3-a3a5a74df3db.json",
+      "mode": "cut",
+      "channel": "CBXZ3IXNDL4PQDLQT6LB5KWLMKKGY4GHMQY3WZNWYWKB27TBEVO7MN2A",
+      "accepted": 1,
+      "generated": 2,
+      "payout": "250000",
+      "refund": "9750000",
+      "transactions": [
+        {
+          "id": "4efdb0180260a98b8c75c754cd6aa69b825afd485338cb2fa26ad8c2fc073878",
+          "fee": "57512",
+          "ledger": 6506627
+        },
+        {
+          "id": "e6cc07fb82e008843f46333ee5f0ba027166396c2553710439c044f0c8b0ac23",
+          "fee": "231666",
+          "ledger": 6506628
+        },
+        {
+          "id": "6ea0e0ade9af5b4bb61c06d1c49d73ca6cc418d0542f4b87f63ced84d08ccccb",
+          "fee": "29123",
+          "ledger": 6506631
+        }
+      ]
+    }
+  ],
+  "excludedUploads": [
+    "4062e035731f63b2e1420898b4c97462fe124fceb1b01ac9d7a78e1e43456862",
+    "90487e1c9127ef073bfdc4b44e91df763867e9210c6869eb038a9e47482a181a",
+    "4efdb0180260a98b8c75c754cd6aa69b825afd485338cb2fa26ad8c2fc073878"
+  ],
+  "originalWasmSHA256": "378bd865ccc9c413bb3402c8ad2452220eb1afd7d723834a63da6f9f209da594",
+  "scope": "Original WASM and upload RPC records withheld for local build paths. Upload IDs and fees are reported only. accepted and generated count batches."
+}

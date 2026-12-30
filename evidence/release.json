@@ -1,0 +1,6 @@
+{
+  "name": "llama-b8500-bin-macos-x64.tar.gz",
+  "digest": "sha256:374519b843ce2b6aec74b43b6513c5af6676803ff61b7324a59148607853f6eb",
+  "size": 100238551,
+  "browser_download_url": "https://github.com/ggml-org/llama.cpp/releases/download/b8500/llama-b8500-bin-macos-x64.tar.gz"
+}

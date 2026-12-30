@@ -1,0 +1,26 @@
+{
+  "name": "tokenflow-testnet",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run rail.test.ts core.test.ts --reporter=verbose --testTimeout=120000",
+    "demo": "node live.ts interrupt",
+    "build": "tsc -p vendor",
+    "compat": "node demo.ts",
+    "check": "tsc"
+  },
+  "dependencies": {
+    "@stellar/mpp": "file:vendor",
+    "@stellar/stellar-sdk": "17.5.0",
+    "@types/node": "26.6.12",
+    "mppx": "0.13.4",
+    "prettier": "3.9.3",
+    "typescript": "6.0.3",
+    "viem": "2.57.3",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "axios": "1.23.0",
+    "ws": "8.23.4"
+  }
+}

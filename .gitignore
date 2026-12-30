@@ -1,0 +1,10 @@
+node_modules/
+.review/
+.env*
+*.key
+.private/
+vendor/dist/
+web/.next/
+*.tsbuildinfo
+vendor/
+channel.wasm

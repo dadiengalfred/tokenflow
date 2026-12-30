@@ -1,0 +1,72 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body {
+  background: #f5f5ef;
+  color: #182f2b;
+  font-family: Arial, sans-serif;
+}
+article {
+  border: 1px solid #d9ddd4;
+  border-radius: 18px;
+  background: #fff;
+  padding: 24px;
+}
+h2 {
+  font-weight: 600;
+  font-size: 19px;
+  letter-spacing: -0.4px;
+}
+b,
+button {
+  background: #075c4d;
+  color: white;
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+button {
+  width: 100%;
+  padding: 13px;
+  font-weight: bold;
+}
+label {
+  display: block;
+  margin-top: 16px;
+  font-size: 14px;
+}
+textarea,
+select,
+input {
+  display: block;
+  margin-top: 5px;
+  padding: 9px;
+  width: 100%;
+  border: 1px solid #d1d7ce;
+  border-radius: 8px;
+  font-size: 16px;
+  background: #fafbf7;
+}
+.badge,
+.receipt {
+  background: #def4e9;
+  color: #075c4d;
+  padding: 7px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: bold;
+}
+.receipt {
+  margin-top: 22px;
+  padding: 16px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.8;
+}
+small {
+  color: #526560;
+}
+button.stop{background:#a53722;box-shadow:0 4px 10px #912b1520}
+button:disabled{opacity:.68;cursor:wait}
+:focus-visible{outline:3px solid #007764;outline-offset:3px}
+@media(max-width:620px){article{padding:16px}h1{font-size:29px!important}.badge{font-size:10px}.receipt a{display:block}}
