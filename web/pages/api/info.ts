@@ -5,10 +5,10 @@ import {
   maxBatch,
   firstBatch,
   promptBytes,
-  tokenizer,
   money,
 } from '../../lib/protocol'
 import { provider } from '../../lib/provider'
+
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -24,7 +24,8 @@ export default async function handler(
   res.json({
     network: 'Stellar Testnet',
     currency: 'test XLM',
-    model: tokenizer.split('@')[0],
+    model: model.model,
+    fallbacks: model.fallbacks,
     ready: model.ready,
     build: model.build,
     deposit: money(deposit),

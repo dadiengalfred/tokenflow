@@ -80,10 +80,13 @@ function validate(t: Terms, b: Batch) {
   assert.deepEqual(t, b.terms)
   if (t.inference) {
     const o = b.output
+    const isLocalModel =
+      t.inference.model === model && t.inference.tokenizer === tokenizer
+    const isCloudModel =
+      t.inference.tokenizer.startsWith('cloud:') &&
+      t.inference.model === sha(t.inference.tokenizer)
     assert(
-      t.inference.model === model &&
-        t.inference.tokenizer === tokenizer &&
-        t.inference.price === '10000',
+      (isLocalModel || isCloudModel) && t.inference.price === '10000',
     )
     assert(
       o &&

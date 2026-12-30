@@ -1,6 +1,6 @@
 import {firstBatch,maxBatch} from './web/lib/protocol.ts'
 import {verifier} from './boundary.ts'
-import { generate, reconstruct } from './model.ts'
+import { generate, reconstruct, reconstructCloud, type CloudStreamSession } from './model.ts'
 import { existsSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
@@ -101,6 +101,7 @@ export async function deliver(
   guard: () => Promise<boolean>,
   prompt?: string,
   prepared?:ReturnType<typeof verifier>,
+  cloudStream?: CloudStreamSession | null,
 ) {
   const m = meter(dir + '/gateway.sqlite', t),
     c = client(dir + '/client.sqlite', t, key)
@@ -136,12 +137,15 @@ export async function deliver(
             if (cancelled()) ctl.abort()
           }, 50)
           try {
-            const out = await generate(
-              prompt!,
-              prior,
-              Math.min(process.env.TF_LOCAL==='1' && !prior.length && t.count===41 ? firstBatch : maxBatch, t.limit - prior.length),
-              ctl.signal,
+            const batchMax = Math.min(
+              process.env.TF_LOCAL === '1' && !prior.length && t.count === 41
+                ? firstBatch
+                : maxBatch,
+              t.limit - prior.length,
             )
+            const out = cloudStream
+              ? await cloudStream.nextBatch(batchMax, ctl.signal)
+              : await generate(prompt!, prior, batchMax, ctl.signal)
             if (!out.ids.length) {
               m.stop('EOF')
               break
@@ -209,7 +213,13 @@ export async function deliver(
         m.stop('CLOSING')
         break
       }
-      if (b.output) await reconstruct(b.output.ids, b.text)
+      if (b.output) {
+        if (t.inference?.tokenizer.startsWith('cloud:')) {
+          reconstructCloud(b.output.ids, b.output.pieces ?? [], b.text)
+        } else {
+          await reconstruct(b.output.ids, b.text)
+        }
+      }
       if (cancelled()) {
         m.stop('CANCELLED')
         break

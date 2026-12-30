@@ -1,5 +1,14 @@
 import {meter} from './meter.ts'
-import { preflight, model, tokenizer, defaultPrompt, sha } from './model.ts'
+import {
+  preflight,
+  model,
+  tokenizer,
+  defaultPrompt,
+  sha,
+  getCloudProviders,
+  connectCloudStream,
+  type CloudStreamSession,
+} from './model.ts'
 import {
   Keypair,
   Address,
@@ -115,7 +124,8 @@ async function run() {
     readFileSync('channel.sha256', 'utf8').split(' ')[0],
   )
   const real = ['qwen','story', 'cut'].includes(mode)
-  if(real&&!get('funded'))await preflight()
+  const useCloud = real && process.env.TF_LOCAL === '1' && getCloudProviders().length > 0
+  if (real && !useCloud && !get('funded')) await preflight()
   const prompt = get('prompt') ?? process.env.TF_PROMPT ?? defaultPrompt
   if (!get('prompt')) put('prompt', prompt)
   const limit = Number(get('limit') ?? process.env.TF_LIMIT ?? 1000)
@@ -217,14 +227,31 @@ async function run() {
   const funded = await snapshot('funded')
   assert.equal(before.buyer - funded.buyer, deposit + upload.fee + open.fee)
   assert.equal(before.merchant, funded.merchant)
+  let cloudStream: CloudStreamSession | null = null
+  let activeModelHash = model
+  let activeTokenizer = tokenizer
+  if (useCloud) {
+    cloudStream = await connectCloudStream(prompt, limit)
+    if (cloudStream) {
+      activeModelHash = cloudStream.provider.modelHash
+      activeTokenizer = cloudStream.provider.descriptor
+      console.log('MODEL ' + cloudStream.provider.label)
+    } else {
+      console.log('cloud providers unavailable, falling back to local Qwen2.5')
+      await preflight()
+      console.log('MODEL ' + tokenizer.split('@')[0])
+    }
+  } else if (real) {
+    console.log('MODEL ' + tokenizer.split('@')[0])
+  }
   const terms = {
     session: v.id,
     request: v.id + (real ? '-qwen' : '-fixture'),
     ...(real
       ? {
           inference: {
-            model,
-            tokenizer,
+            model: activeModelHash,
+            tokenizer: activeTokenizer,
             promptHash: sha(prompt),
             price: '10000',
           },
@@ -247,15 +274,21 @@ async function run() {
     )
     return !entry
   }
-  const highest = offline&&get('offline')?(()=>{const m=meter(v.dir+'/gateway.sqlite',terms);const last=m.latest();m.close();return last})():await deliver(
-    v.dir,
-    terms,
-    key,
-    mode==='story'?3:mode === 'cut' ? 2 : mode === 'zero' ? 1 : mode === 'interrupt' ? 13 : 0,
-    guard,
-    prompt,
-    prepared,
-  )
+  let highest
+  try {
+    highest = offline&&get('offline')?(()=>{const m=meter(v.dir+'/gateway.sqlite',terms);const last=m.latest();m.close();return last})():await deliver(
+      v.dir,
+      terms,
+      key,
+      mode==='story'?3:mode === 'cut' ? 2 : mode === 'zero' ? 1 : mode === 'interrupt' ? 13 : 0,
+      guard,
+      prompt,
+      prepared,
+      cloudStream,
+    )
+  } finally {
+    cloudStream?.close()
+  }
   if(offline&&!get('offline')){assert(highest);put('offline',JSON.stringify(terms));console.log('GATEWAY OFFLINE',v.id);return}
   const amount = highest?.amount ?? 0n
 

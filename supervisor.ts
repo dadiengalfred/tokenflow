@@ -68,6 +68,7 @@ createInterface({ input: worker.stdout! }).on('line', (line) => {
     s.status = 'Generating'
     s.channel = line.slice(8)
   }
+  if (line.startsWith('MODEL ')) s.model = line.slice(6)
   if (line.startsWith('generation stopped')) s.failed = true
   if (line.startsWith('GENERATED ')) s.generated = Number(line.slice(10))
   if (line.startsWith('FRAME ')) {

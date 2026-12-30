@@ -124,6 +124,7 @@ function sessionSignature(d: any) {
     : ''
   return [
     d.id ?? '',
+    d.model ?? '',
     d.status ?? '',
     d.running ? '1' : '0',
     d.cancel ? '1' : '0',
@@ -549,7 +550,7 @@ export default function DashboardPage() {
   const hasConversation = Boolean(s.id)
   const modelDisplay = isHosted
     ? recorded.runs[selectedRunKey].model
-    : info?.model || 'Qwen2.5-0.5B'
+    : s.model || info?.model || 'OpenAI · gpt-4.1-mini'
 
   const handleAction = () => {
     if (isHosted) {
