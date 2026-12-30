@@ -1,60 +1,47 @@
-# TokenFlow — Pay for the Output, Not the Interruption
+![TokenFlow on Stellar testnet. Of 31 tokens received, 6 were billed. The merchant received 0.006 test XLM and the buyer recovered 0.994.](docs/images/tokenflow.png)
 
-> **Interruption-safe, batch-acknowledged AI inference payments settled over Stellar Soroban one-way payment channels.**
->
-> **Built on Stellar · Designed for the agentic economy.**
+# TokenFlow
 
-[Recorded Replay Demo](https://dadiengalfred.github.io/tokenflow/) · [Public Source](https://github.com/dadiengalfred/tokenflow) · [Archived Proof Manifest](evidence/manifest.json) · [Verification Scope](docs/REVIEW.md) · [Security & Recovery](docs/SECURITY.md) · [Third-Party Attribution](THIRD_PARTY_NOTICES.md)
+**What should an AI provider collect when the user stops a response?** TokenFlow lets the buyer authorize small batches of verified output. A Stellar payment channel holds the deposit while the response streams. The merchant settles the latest accepted total and the buyer recovers the balance.
 
----
+[Try the no-wallet recording](https://dadiengalfred.github.io/tokenflow/) · [See the dashboard](#9-dashboard-walkthrough) · [Check the math](#4-payment-math-and-verification) · [Verify the archive](#10-quickstart-offline-verification--live-reproduction)
 
-## Table of Contents
+**Stellar testnet only.** The banner shows a [Qwen cancellation](https://stellar.expert/explorer/testnet/tx/0f4a6622f1772d173e5109a4fa83ff64d8869dcebb61af446d5d1748f13367a5). The public recording shows a separate session with 68 generated tokens and 50 acknowledged. Network fees are additional in both cases.
 
-1. [Problem Statement & Solution](#1-problem-statement--solution)
-2. [System Architecture](#2-system-architecture)
-3. [Protocol Interaction & Browser Acknowledgment Handshake](#3-protocol-interaction--browser-acknowledgment-handshake)
-4. [Complete Mathematical Specification](#4-complete-mathematical-specification)
-   - [4.1 Integer Stroop Pricing & Cumulative Recurrence](#41-integer-stroop-pricing--cumulative-recurrence)
-   - [4.2 Settlement Conservation & Account Balance Identities](#42-settlement-conservation--account-balance-identities)
-   - [4.3 Buyer & Provider Risk Bounds](#43-buyer--provider-risk-bounds)
-   - [4.4 Dual Ed25519 & Soroban XDR Commitment Math](#44-dual-ed25519--soroban-xdr-commitment-math)
-   - [4.5 Cloud Logprob-Byte Metering & UTF-8 Stream Invariants](#45-cloud-logprob-byte-metering--utf-8-stream-invariants)
-   - [4.6 Unilateral Close & Offline Watcher Deadline Math](#46-unilateral-close--offline-watcher-deadline-math)
-5. [State Machines & Failure Journaling](#5-state-machines--failure-journaling)
-6. [Visual Benchmarks & Empirical Policy Analysis](#6-visual-benchmarks--empirical-policy-analysis)
-7. [Verified Stellar Testnet Proof Matrix](#7-verified-stellar-testnet-proof-matrix)
-8. [Security Model, Isolation & Limitations](#8-security-model-isolation--limitations)
-9. [User Interfaces (Landing Page, 3-Pane Dashboard & Static Replay)](#9-user-interfaces-landing-page-3-pane-dashboard--static-replay)
-10. [Quickstart, Offline Verification & Live Reproduction](#10-quickstart-offline-verification--live-reproduction)
-11. [Repository Map](#11-repository-map)
-12. [License & Attribution](#12-license--attribution)
+![TokenFlow dashboard with model selection, prompt composer, token counters and settlement panel](docs/images/dashboard.png)
 
----
+## Contents
 
-## 1. Problem Statement & Solution
+1. [The streaming payment problem](#1-the-streaming-payment-problem)
+2. [System architecture](#2-system-architecture)
+3. [Browser acknowledgment](#3-browser-acknowledgment)
+4. [Payment math and verification](#4-payment-math-and-verification)
+   - [Price, cap and batch size](#41-price-cap-and-batch-size)
+   - [Payout, refund and account balances](#42-payout-refund-and-account-balances)
+   - [What the one-batch bound covers](#43-what-the-one-batch-bound-covers)
+   - [What the two signatures cover](#44-what-the-two-signatures-cover)
+   - [Model token accounting](#45-count-model-tokens-across-stream-boundaries)
+   - [Watcher deadlines](#46-unilateral-close-and-watcher-deadlines)
+5. [Session state and recovery](#5-session-state-and-recovery)
+6. [Policy benchmarks](#6-policy-benchmarks)
+7. [Testnet receipts](#7-testnet-receipts)
+8. [Security and limitations](#8-security-and-limitations)
+9. [Dashboard walkthrough](#9-dashboard-walkthrough)
+10. [Quickstart and reproduction](#10-quickstart-offline-verification--live-reproduction)
+11. [Repository map](#11-repository-map)
+12. [License and attribution](#12-license--attribution)
 
-### The Problem: The Streaming Payment Mismatch
+## 1. The streaming payment problem
 
-AI inference streams fail in production — connections drop, clients cancel mid-response, spend caps are reached, or provider processes crash. Conventional payment architectures force one party to absorb the entire failure:
+Suppose a buyer reserves 1 test XLM and stops after accepting 50 tokens worth 0.050. A provider may already have generated the next batch. Three payment policies give the parties different claims at that moment.
 
-| Payment Model | What Happens on Mid-Stream Interruption | Who Absorbs Unbounded Risk |
+| Policy | What the merchant holds at interruption | What remains at risk |
 |---|---|---|
-| **Advance Maximum Authorization** | Buyer signs the full cap ($1.000\ \text{XLM}$) upfront. If the stream breaks after 50 tokens ($0.050\ \text{XLM}$), a maximum fallback authorization still covers up to $1.000\ \text{XLM}$. | **Buyer** (up to $95\%$ excess authorization) |
-| **Pay-After-Completion** | Provider generates and streams the entire response with no payment claim until EOF. If the client disconnects, the provider holds zero enforceable vouchers. | **Provider** (up to $100\%$ unpaid compute) |
-| **TokenFlow (Bounded Batch ACKs)** | Buyer escrows once on Soroban and signs cumulative off-chain vouchers every $\le 25$ verified tokens. Channel closes at the highest accepted ACK and refunds unused XLM. | **Bounded symmetrically**: $0$ excess buyer auth; $\le 1$ batch ($\le 0.025\ \text{XLM}$) max unpaid provider offer |
+| Sign the maximum in advance | A voucher for 1.000 until replaced | The buyer has authorized 0.950 above accepted usage. |
+| Pay only at completion | No interim voucher | The provider may have delivered the entire response without a claim. |
+| TokenFlow | A cumulative voucher for 0.050 | Up to one delivered batch awaits approval. Remote computation can run further ahead. |
 
-### The Solution
-
-**Pay for the intelligence you receive, not the output you never get.**
-
-TokenFlow layers deterministic token metering, dual Ed25519 content-and-voucher commitments, durable SQLite WAL state transitions, process-isolated verification, and restart-safe transaction journaling on top of Stellar's Machine Payments Protocol (MPP) and experimental Soroban one-way payment channel:
-
-1. **Single On-Chain Escrow**: The buyer deposits $1.000\ \text{test XLM}$ once into a Soroban one-way channel contract — zero per-token blockchain transactions.
-2. **Sequential Verified Batches**: The provider streams an initial batch of up to $6$ tokens (local fast-start) followed by batches of up to $25$ tokens. Each batch carries exact token evidence (local Qwen2.5 token IDs or cloud `logprobs` raw byte arrays) and a SHA-256 content digest.
-3. **Incremental Off-Chain Commitments**: After verifying output integrity (and, in the local web dashboard, receiving a session-scoped browser display approval ticket), the client signs a cumulative Ed25519 voucher advancing authorization monotonically ($0.025 \to 0.050\ \text{XLM}$).
-4. **Interruption-Safe Settlement & Refund**: If the buyer cancels or disconnects at any point, the gateway freezes issuance, settles the highest accepted voucher on Stellar, and returns the exact unspent balance to the buyer. If the gateway goes offline, an independent watcher (`watch.ts`) settles the highest durable voucher before the refund deadline expires.
-
----
+TokenFlow uses Stellar’s experimental one-way channel for escrow and settlement. The application measures output, validates the content and stores signed acknowledgments off-chain. This keeps per-token transactions off the ledger. The price applies to **accepted output**. A model provider’s own invoice is separate.
 
 ## 2. System Architecture
 
@@ -62,7 +49,7 @@ TokenFlow layers deterministic token metering, dual Ed25519 content-and-voucher 
 flowchart TD
     subgraph UI["User & Operator Surfaces"]
         B["Browser UI (/ Landing & /dashboard 3-Pane Workspace)"]
-        CLI["TypeScript CLI (live.ts / watch.ts / verify/validate.mjs)"]
+        CLI["Live CLI (live.ts)"]
     end
 
     subgraph Web["Local Supervised Web Tier (127.0.0.1:3064)"]
@@ -80,14 +67,13 @@ flowchart TD
 
     subgraph Inf["Multi-Provider Inference Layer (model.ts)"]
         NV["NVIDIA NIM Cloud<br/>nemotron-3-ultra-550b-a55b<br/>Logprobs Byte-Array Metering"]
-        OAI["OpenAI-Compatible Adapter<br/>Tested in cloud.test.ts<br/>Logprobs Byte-Array Metering"]
-        QW["Local CPU Fallback<br/>Qwen2.5-0.5B-Instruct GGUF<br/>Pinned Token IDs + /detokenize"]
+        QW["Local CPU<br/>Qwen2.5-0.5B-Instruct GGUF<br/>Pinned Token IDs + /detokenize"]
     end
 
-    subgraph Chain["Stellar Testnet · Protocol 30"]
+    subgraph Chain["Stellar Testnet"]
         SOR["Soroban One-Way Payment Channel<br/>channel.wasm (Pinned Upstream Revision)"]
-        RPC["Stellar RPC + Horizon / Explorer<br/>Contract Storage & Native Transfer Events"]
-        W["Independent Offline Watcher (watch.ts)<br/>Durable Voucher Settle Before Deadline"]
+        RPC["Stellar RPC / Explorer<br/>Contract Storage & Native Transfer Events"]
+        W["Per-session fixture watcher (watch.ts)<br/>Durable Voucher Settle Before Deadline"]
     end
 
     B <-->|"Adaptive Poll / Display Ticket"| API
@@ -98,8 +84,7 @@ flowchart TD
 
     ORCH -->|"1. Open / Close / Refund"| SOR
     ORCH -->|"2. Stream Batches"| GW
-    GW <-->|"Generate"| NV
-    GW <-->|"Adapter"| OAI
+    GW <-->|"Read bounded output from stream"| NV
     GW <-->|"Fallback"| QW
     GW <-->|"402 Challenge + ACK"| CL
     GW <-->|"IPC Verify"| ISO
@@ -120,252 +105,258 @@ flowchart TD
 
 ---
 
-## 3. Protocol Interaction & Browser Acknowledgment Handshake
+## 3. Browser acknowledgment
+
+**Fund & send** authorizes supervised local signing up to the selected inference cap. The browser automatically acknowledges a validated offer after a short review window. The user can stop further approvals. Signing keys stay on the local server.
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant Browser as Browser (/dashboard)
-    participant Buyer as Buyer Client (meter.ts)
-    participant GW as Merchant Gateway (api.ts)
-    participant Verifier as Isolated Verifier (--permission)
-    participant Model as Inference Provider (NVIDIA / Qwen2.5)
-    participant Stellar as Stellar Soroban Channel
-
-    Buyer->>Stellar: Upload WASM + Create Channel (Deposit D = 1.000 XLM)
-    Stellar-->>Buyer: Confirmed Channel ID (balance = 10,000,000 stroops)
-
-    loop Batch k = 1, 2, ... while ACTIVE & !cancelled & A_k <= L*p
-        GW->>Stellar: Guard Check (CloseEffectiveAtLedger == null)
-        GW->>Model: Request next batch (u_k <= 6 on k=1, else <= 25)
-        Model-->>GW: Output bytes/token IDs + text + eof
-        GW->>GW: Persist immutable batch k in SQLite WAL (a IS NULL)
-        GW-->>Buyer: HTTP 200 Batch Offer (text, digest, u_k, A_k, MPP challenge)
-        Buyer->>Browser: Stream FRAME pieces + Offer Ticket (450ms review)
-        alt User clicks "Cancel & settle" before approval
-            Browser-->>Buyer: Cancel signal (freezes approval & aborts upstream)
-            Buyer->>GW: Stop session (batch k stays UNACKNOWLEDGED)
-        else Approved within 20s
-            Browser-->>Buyer: Approve Ticket (ticket UUID, units)
-            Buyer->>Buyer: Verify digest, token bytes/IDs, monotonic A_k <= cap
-            Buyer->>GW: POST /ack (no Authorization)
-            GW-->>Buyer: HTTP 402 Payment Required (WWW-Authenticate: MPP challenge)
-            Buyer->>Buyer: Sign binding sig + Soroban voucher sig (Ed25519) & persist
-            Buyer->>GW: POST /ack (Authorization + X-Binding)
-            GW->>Verifier: IPC {op: "verify", terms, batch, ack}
-            Verifier-->>GW: {valid: true}
-            GW->>GW: BEGIN IMMEDIATE — re-verify & CAS update (revision+1)
-            GW-->>Buyer: HTTP 200 Receipt {index: k, digest, amount: A_k}
+    participant B as Browser
+    participant C as Local client
+    participant G as Merchant gateway
+    participant S as Stellar testnet
+    B->>C: Fund and send with prompt and cap
+    C->>S: Open channel and deposit 1 test XLM
+    S-->>C: Channel ID
+    loop While active and below the cap
+        G->>G: Persist one offer before delivery
+        G-->>C: Batch, token evidence and challenge
+        C-->>B: Stream response pieces
+        C->>G: Request ACK challenge
+        G-->>C: HTTP 402 with MPP challenge
+        C->>C: Check challenge, channel and reconstructed text
+        C-->>B: Offer ticket and cumulative token count
+        alt Stop before display approval or timeout
+            B-->>C: Stop or no approval
+            C->>G: Freeze delivery and leave offer unsigned
+        else Browser acknowledges the offer
+            B->>C: Approve ticket for this session and count
+            C->>C: Check channel again, sign and persist
+            C->>G: Submit payment credential and content signature
+            G->>G: Verify and atomically commit once
+            G-->>C: Accepted cumulative amount
         end
     end
-
-    GW->>Stellar: buildClose(channel, A_k*, voucher_sig_k*)
-    Stellar-->>GW: Confirmed Transfer Events: Payout A_k* to Provider, Refund (D - A_k*) to Buyer
-    GW-->>Browser: Verified Receipt + Stellar Expert Ledger Links
+    alt Cooperative settlement
+        G->>S: Close with highest accepted voucher
+    else No accepted voucher
+        C->>S: Initiate close, wait for eligibility and refund
+    end
+    S-->>C: Transfer events and transaction result
+    C-->>B: Receipt after balance checks
 ```
 
+The [dashboard](web/pages/dashboard.tsx) waits approximately 450 ms in a visible tab before displaying approval. [The worker](web/lib/delivery.ts) waits up to 20 seconds for a matching ticket. Stop can carry the **same already displayed approval** if its request is in flight. It cannot revoke an existing signature. Use one active tab per session. The CLI does not use this browser handshake.
+
+## 4. Payment math and verification
+
+The [protocol constants](web/lib/protocol.ts) set the price per accepted output token. A new voucher **replaces the previous total**. For batches of 6 and 2 tokens, the client signs 0.006 and then 0.008 test XLM. The merchant can claim 0.008 in total. Adding the signatures would count the first six tokens twice.
+
+### 4.1 Price, cap and batch size
+
+One test XLM equals 10,000,000 stroops. The [dashboard](web/pages/api/session.ts) parses a decimal cap and converts it to a token limit. [Payment arithmetic](rail.ts) then uses integer stroops, with decimal strings for amounts in signed JSON.
+
+| Symbol | Meaning | Value in this build |
+|---|---|---:|
+| $D$ | Channel deposit | 10,000,000 stroops |
+| $p$ | Price per acknowledged output token | 10,000 stroops |
+| $C$ | Inference cap in stroops | 10,000 to 10,000,000 |
+| $L$ | Token limit | 1 to 1,000 |
+| $u_k$ | Output tokens in offer $k$ | 1 to 25 |
+| $A_k$ | Cumulative amount if offer $k$ is accepted | Integer stroops |
+
+The budget $\beta$ ranges from 0.001 to 1.000 test XLM with at most three decimal places. Valid budgets are exact multiples of the price, so the conversion below has no fractional token remainder. The request handler uses `Math.round(1000 * Number(budget))` after validation.
+
+```math
+C = 10^7 \beta, \qquad L = C/p = 1000\beta, \qquad C \le D
+```
+
+Starting at zero, each accepted offer advances the total once. A duplicate ACK returns the stored receipt. An unsigned offer changes neither the accepted count nor the payable total.
+
+```math
+A_0 = 0, \qquad A_k = A_{k-1} + p u_k = p \sum_{j=1}^{k} u_j
+```
+
+```math
+1 \le u_k \le \min\left(b_k, L - A_{k-1}/p\right), \qquad A_{k-1} < A_k \le C
+```
+
+The [dashboard delivery loop](api.ts) targets $b_1=6$ and $b_k=25$ thereafter. With full batches except for the last, the number needed to reach the cap is
+
+```math
+N_{\mathrm{web}}(L)=1+\left\lceil\frac{\max(0,L-6)}{25}\right\rceil,
+\qquad N_{\mathrm{uniform}}(L)=\left\lceil\frac{L}{25}\right\rceil .
+```
+
+For 1,000 tokens the dashboard schedule is **6 + 39 × 25 + 19 = 1,000**, or 41 offers. The uniform CLI schedule needs 40. These are also the respective offer limits in [live.ts](live.ts). Early end of sequence, cancellation or a shortened UTF-8 batch can change how many tokens are actually delivered.
+
+### 4.2 Payout, refund and account balances
+
+Let $m$ be the last consecutively accepted, verified batch after reconciliation. Use $m=0$ if nothing was accepted. Let $U$ be the accepted token count. On successful settlement, the merchant receives $P$ and the buyer recovers $R$.
+
+```math
+U=\sum_{j=1}^{m}u_j, \qquad P=A_m=pU, \qquad R=D-P, \qquad D-P-R=0
+```
+
+**Unused budget and refund answer different questions.** In the [Qwen cancellation](https://stellar.expert/explorer/testnet/tx/0f4a6622f1772d173e5109a4fa83ff64d8869dcebb61af446d5d1748f13367a5), the client accepted 6 of 31 delivered tokens with a 40-token limit.
+
+| Calculation | Test XLM |
+|---|---:|
+| Inference cap, 40 × 0.001 | 0.040 |
+| Payout, 6 × 0.001 | 0.006 |
+| Unused inference budget, 0.040 − 0.006 | 0.034 |
+| Refund from escrow, 1.000 − 0.006 | **0.994** |
+
+At zero accepted tokens the full deposit returns after a successful refund. At the full 1,000-token limit the payout can consume the entire deposit. A zero transfer can be absent from the event log.
+
+#### Check the account balances after fees
+
+Take snapshots immediately before opening operations, after funding, and after settlement. The buyer pays the upload and opening fees $F_o$. Let $F_b$ and $F_m$ be the buyer’s and merchant’s additional settlement fees. With no unrelated account activity, [live.ts](live.ts) and the [archive verifier](verify/validate.mjs) can reconcile these changes.
+
+| Interval | Buyer balance change | Merchant balance change |
+|---|---:|---:|
+| Before → funded | $-D-F_o$ | $0$ |
+| Funded → after | $R-F_b$ | $P-F_m$ |
+| Before → after | $-P-F_o-F_b$ | $P-F_m$ |
+
+```math
+\Delta B_{\mathrm{buyer}} + \Delta B_{\mathrm{merchant}} = -(F_o+F_b+F_m)
+```
+
+For the Qwen stop, the buyer lost 0.0381868 and the merchant gained 0.0028346 test XLM. The difference is exactly **0.0353522** in fees. The merchant’s gross payout was still 0.006.
+
+#### Reproduce the archived story by hand
+
+The [story receipt](evidence/44363a3e-542d-4fba-a0f6-fa3730c3343e.json) and [batch proof](evidence/44363a3e-542d-4fba-a0f6-fa3730c3343e.proof.json) describe a different run. The client signed twice.
+
+| Offer | Generated tokens | Accepted increment in stroops | Running accepted total |
+|---|---:|---:|---:|
+| 1 | 25 | 250,000 | 250,000 |
+| 2 | 25 | 250,000 | 500,000 |
+| 3, interrupted | 18 | 0 | 500,000 |
+
+The buyer recovered **9,500,000 stroops**. The merchant balance rose by 470,877 stroops after the 29,123-stroop close fee. Reported fees were 57,512 for upload, 231,666 for open and 29,123 for close, totaling **318,301 stroops**. The public archive omits the upload envelope.
+
+### 4.3 What the one-batch bound covers
+
+Separate the model’s generated count $G$, the application’s delivered count $H$ and the accepted count $U$ at the same interruption. When all three are observable,
+
+```math
+G-U=\underbrace{(G-H)}_{\text{computed ahead}}+\underbrace{(H-U)}_{\text{delivered but unaccepted}} .
+```
+
+[SQLite permits one outstanding offer](meter.ts) and the worker waits for acceptance before delivering the next. In this sequential flow, the outstanding delivery has a maximum **list price** of 0.025 test XLM.
+
+```math
+0\le H-U\le25, \qquad 0\le p(H-U)\le250{,}000\ \text{stroops}
+```
+
+In the NVIDIA stop, **40 − 6 = (40 − 31) + (31 − 6) = 9 + 25**. The final 25 were delivered without an ACK. The other 9 were computed ahead. The bound says nothing about upstream costs or failure to collect an already signed voucher.
+
+#### Compare authorization policies
+
+Let $S$ be the maximum amount covered by a valid signed voucher at the comparison point. Excess authorization relative to accepted usage is
+
+```math
+E=\max(0,S-pU).
+```
+
+The [advance policy harness](compare.ts) signs the full cap first. If interrupted before replacement, $E=C-pU$. For a 1.000 cap and 25 accepted tokens this is **0.975 test XLM**, or 97.5% of the cap. The benchmark’s batch policy has $S=pU$ at the measured checkpoints, so $E=0$. Excess authorization measures what the signature covers, not a confirmed overpayment.
+
+Browser approval, signing, merchant acceptance and settlement are distinct events. A signature can be in flight when a process fails. Reconcile the original session before comparing totals.
+
+### 4.4 What the two signatures cover
+
+Each accepted batch has a content-bound acknowledgment and a monetary voucher. The application checks the content. The channel contract checks the payment commitment. Both use the buyer’s dedicated Ed25519 commitment key.
+
+#### Content and token evidence
+
+Let $H_{256}$ return lowercase SHA-256 hex and let $J$ denote the UTF-8 bytes of JavaScript `JSON.stringify` in the implementation’s field order. For text $T_k$, the digest is $d_k=H_{256}(\mathrm{UTF8}(T_k))$. [meter.ts](meter.ts) builds the output field as follows.
+
+| Source | Signed output field |
+|---|---|
+| Qwen | `[sha(JSON.stringify(output.ids)), output.eof]` |
+| NVIDIA | `[sha(JSON.stringify(output.cloud)), output.eof]` |
+| Deterministic fixture | Literal `fixture-unicode-v1` |
+
+The binding signs the following ordered array. The amounts are decimal **strings** in stroops. Field order, data types and serialization matter when reproducing the bytes.
+
+```js
+const message = JSON.stringify([
+  "TokenFlow/3:stellar:testnet:25:10000",
+  terms, index, textDigest, outputField, units,
+  previousAmount, cumulativeAmount, serializedChallenge
+])
+```
+
+The terms bind the request and session to the channel, recipient, signer, token and limit. Real inference adds model identity, tokenizer descriptor, prompt digest and price.
+
+#### Monetary commitment
+
+[rail.ts](rail.ts) encodes a Soroban `ScVal` map in XDR with symbol keys in the order below. The network digest uses raw bytes.
+
+| Key | Value |
+|---|---|
+| `amount` | Signed 128-bit integer containing the cumulative stroop amount |
+| `channel` | Soroban address for this channel |
+| `domain` | Symbol `chancmmt` |
+| `network` | SHA-256 of the Stellar testnet network passphrase |
+
+For the binding array $M_k$ and channel map $V_k$, the two messages differ even when the amount is identical.
+
+```math
+\sigma_k^{\mathrm{ack}}=\mathrm{Sign}_{sk}(J(M_k)), \qquad
+\sigma_k^{\mathrm{pay}}=\mathrm{Sign}_{sk}(\mathrm{XDR}(V_k)).
+```
+
+The worker compares the commitment bytes with the simulated contract call `prepare_commitment`. The [offline verifier](verify/validate.mjs) reconstructs the archived messages and checks their signatures. Changing the channel or network changes the payment message.
+
+### 4.5 Count model tokens across stream boundaries
+
+[model.ts](model.ts) counts **model records**, independent of how the transport splits the text.
+
+- **Qwen** returns token IDs from llama.cpp with `return_tokens` enabled. The client checks ID bounds, detokenizes the sequence and compares the reconstructed text with the delivered text.
+- **NVIDIA** streams content records with `logprobs` and final usage enabled. A record carries its original byte array. A network event can contain zero, one or many token records. The model descriptor binds provider, returned model name and a hash of the response ID.
+
+For NVIDIA batch $k$, the signed offset counts preceding tokens. Its size counts byte **arrays**, independent of how many bytes each token contains.
+
+```math
+\mathrm{offset}_k=A_{k-1}/p, \qquad u_k=\mathrm{length}(\mathrm{cloud.bytes}_k)
+```
+
+A UTF-8 character can span token boundaries. The decoder retains byte boundaries and selects a complete text prefix. The client checks that the decoded prefix matches the streamed text before signing. On a complete stream, final usage must satisfy
+
+```math
+\mathrm{completion\_tokens}=\mathrm{offset}_k+u_k+s,\qquad s\in\{0,1\}.
+```
+
+Here $s=1$ only for a validated empty NVIDIA stop record. It reconciles usage and adds **zero** to the bill. A truncated stream or inconsistent final usage blocks acceptance of the affected output. A cancelled stream may have no final usage record. The provider’s own computation then remains uncertain. See [cloud regression tests](cloud.test.ts).
+
+### 4.6 Unilateral close and watcher deadlines
+
+The buyer can initiate close with `close_start`. A separate [watcher](watch.ts) in the offline fixture attempts to settle the highest durable voucher before the refund becomes eligible. The deadline uses ledger numbers, independent of wall-clock estimates.
+
+```math
+\ell_{\mathrm{due}}=\ell_{\mathrm{start}}+W, \qquad
+\ell_{\mathrm{settle}}<\ell_{\mathrm{due}}\le\ell_{\mathrm{refund}}
+```
+
+| Recorded watcher event | Ledger | Check |
+|---|---:|---|
+| Buyer starts close | 6,506,634 | Waiting period is 16 ledgers |
+| Watcher settles | 6,506,635 | 15 ledgers before eligibility |
+| Refund becomes eligible | 6,506,650 | Start plus 16 |
+| Buyer receives refund | 6,506,652 | 2 ledgers after eligibility |
+
+This fixture demonstrates a successful recovery. Dashboard sessions have no independent always-on watcher. Process failure or congestion can still cause the merchant to miss the deadline.
+
 ---
 
-## 4. Complete Mathematical Specification
+## 5. Session state and recovery
 
-Every monetary quantity in TokenFlow is represented strictly as an exact integer (`BigInt`) in **stroops** to eliminate IEEE-754 floating-point drift.
+### Merchant state
 
-### 4.1 Integer Stroop Pricing & Cumulative Recurrence
-
-Let the native Stellar asset unit conversion be:
-
-$$1\ \text{XLM} = 10^7\ \text{stroops} = 10{,}000{,}000\ \text{stroops}$$
-
-The pinned protocol constants defined in [web/lib/protocol.ts](web/lib/protocol.ts) and enforced in [rail.ts](rail.ts) and [meter.ts](meter.ts) are:
-
-| Symbol | Code Identifier | Exact Value | Human Equivalent |
-|---|---|---|---|
-| $D$ | `deposit` | $10{,}000{,}000\ \text{stroops}$ | $1.000\ \text{XLM}$ |
-| $p$ | `unitPrice` | $10{,}000\ \text{stroops/token}$ | $0.001\ \text{XLM/token}$ |
-| $b_1$ | `firstBatch` | $6\ \text{tokens}$ | $0.006\ \text{XLM}$ (local fast-start first batch) |
-| $b_{\max}$ | `maxBatch` | $25\ \text{tokens}$ | $0.025\ \text{XLM}$ per full batch |
-| $L_{\max}$ | `deposit / unitPrice` | $1{,}000\ \text{tokens}$ | Maximum billable tokens per $1\ \text{XLM}$ channel |
-| $B_{\text{prompt}}$ | `promptBytes` | $512\ \text{bytes}$ | Maximum UTF-8 prompt length |
-
-For a user-selected spend cap $\beta \in (0, 1.000]$ XLM (validated by regex `/^(1(\.0{1,3})?|0\.\d{1,3})$/`), the integer token cap $L$ is:
-
-$$L = \text{round}\!\left(\beta \cdot \frac{D}{p}\right) = \text{round}(1000\beta) \in \{1, 2, \dots, 1000\}$$
-
-For sequential batches $k = 1, 2, \dots, N$, let $u_k$ be the billable units in batch $k$ and $A_k$ be the cumulative authorized payment in stroops (`quote(previous, units)` in [rail.ts](rail.ts)):
-
-$$A_0 = 0$$
-
-$$A_k = A_{k-1} + u_k \cdot p = p \sum_{j=1}^{k} u_j$$
-
-Subject to the strict invariants enforced on **both** client and merchant:
-
-$$1 \le u_k \le b_{\max} = 25, \qquad A_{k-1} \ge 0, \qquad A_k > A_{k-1}, \qquad A_k \le L \cdot p \le D$$
-
-The maximum number of batches $N_{\max}$ needed to exhaust the entire $L = 1000$ token cap without dropping final tokens (verified in [core.test.ts](core.test.ts)) is:
-
-$$N_{\max} = \begin{cases} 1 + \left\lceil \dfrac{L_{\max} - b_1}{b_{\max}} \right\rceil = 1 + \left\lceil \dfrac{1000 - 6}{25} \right\rceil = 1 + 40 = 41 & \text{if short first batch } (b_1 = 6) \\[10pt] \left\lceil \dfrac{L_{\max}}{b_{\max}} \right\rceil = \left\lceil \dfrac{1000}{25} \right\rceil = 40 & \text{if uniform } 25\text{-token batches} \end{cases}$$
-
----
-
-### 4.2 Settlement Conservation & Account Balance Identities
-
-Let $k^* \in \{0, 1, \dots, N\}$ be the index of the **highest durably acknowledged and verified batch** before channel freeze. Let $U_{\text{gen}}$ be total generated tokens, $U_{\text{ack}} = \sum_{j=1}^{k^*} u_j$ be acknowledged tokens, and $U_{\text{unack}} = U_{\text{gen}} - U_{\text{ack}}$ be unacknowledged tokens.
-
-On channel close, the Soroban contract executes exact stroop conservation:
-
-$$\text{Payout} = A_{k^*} = U_{\text{ack}} \cdot p$$
-
-$$\text{Refund} = D - A_{k^*} = D - U_{\text{ack}} \cdot p$$
-
-$$\text{ChannelBalance}_{\text{final}} = D - \text{Payout} - \text{Refund} = 0$$
-
-Network transaction fees are **strictly separate** from the inference cap $L \cdot p$ and escrow deposit $D$. Let $B_a(t)$ denote the on-chain native XLM balance of account $a \in \{\text{buyer}, \text{merchant}\}$ at snapshot $t \in \{\text{before}, \text{funded}, \text{after}\}$. Both [live.ts](live.ts) and the offline verifier [verify/validate.mjs](verify/validate.mjs) assert the exact ledger balance identities:
-
-1. **Funding identity** (after contract upload fee $f_{\text{upload}}$ and open fee $f_{\text{open}}$):
-
-$$B_{\text{buyer}}(\text{before}) - B_{\text{buyer}}(\text{funded}) = D + f_{\text{upload}} + f_{\text{open}}$$
-
-$$B_{\text{merchant}}(\text{before}) = B_{\text{merchant}}(\text{funded})$$
-
-2. **Settlement & refund identity** (given post-funding buyer fees $F_{\text{buyer}}$ and merchant settlement fees $F_{\text{merchant}}$):
-
-$$B_{\text{merchant}}(\text{after}) - B_{\text{merchant}}(\text{funded}) + F_{\text{merchant}} = \text{Payout} = A_{k^*}$$
-
-$$B_{\text{buyer}}(\text{after}) - B_{\text{buyer}}(\text{funded}) + F_{\text{buyer}} = \text{Refund} = D - A_{k^*}$$
-
-3. **Native SAC transfer event multiset equality**:
-
-$$\mathcal{E}_{\text{transfers}} = \bigl[\, (\text{buyer} \to c,\, D),\; (c \to \text{merchant},\, A_{k^*}),\; (c \to \text{buyer},\, D - A_{k^*}) \,\bigr]$$
-
-*(Omitting the merchant transfer if $A_{k^*} = 0$, or the refund transfer if $D - A_{k^*} = 0$.)*
-
-#### Worked Proof — Recorded `story` Run (`44363a3e`)
-
-| Variable | Exact Stroops | XLM Equivalent | Formula Check |
-|---|---:|---:|---|
-| $D$ (Escrow Deposit) | `10,000,000` | `1.0000000` | $1000 \times 10{,}000$ |
-| $U_{\text{gen}}$ / $U_{\text{ack}}$ / $U_{\text{unack}}$ | `68` / `50` / `18` tok | — | $25 + 25 + 18 = 68$; $25 + 25 = 50$ |
-| $A_1$ (Batch 1 ACK) | `250,000` | `0.0250000` | $0 + 25 \times 10{,}000$ |
-| $A_2 = A_{k^*}$ (Batch 2 ACK) | `500,000` | `0.0500000` | $250{,}000 + 25 \times 10{,}000$ |
-| Batch 3 (18 tok, Interrupted) | `0` added | `0.0000000` | Unsigned; excluded from close |
-| $\text{Refund} = D - A_{k^*}$ | `9,500,000` | `0.9500000` | $10{,}000{,}000 - 500{,}000$ |
-| $B_{\text{buyer}}(\text{funded}) \to B_{\text{buyer}}(\text{after})$ | `99,989,710,822` $\to$ `99,999,210,822` | `+0.9500000` | $\Delta + 0 = 9{,}500{,}000$ ✓ |
-| $B_{\text{merchant}}(\text{funded}) \to B_{\text{merchant}}(\text{after})$ | `100,000,000,000` $\to$ `100,000,470,877` | `+0.0470877` | $\Delta + 29{,}123 = 500{,}000$ ✓ |
-| Total Fees ($f_{\text{upload}} + f_{\text{open}} + f_{\text{close}}$) | `57,512 + 231,666 + 29,123 = 318,301` | `0.0318301` | Separate from $D$ ✓ |
-
----
-
-### 4.3 Buyer & Provider Risk Bounds
-
-Define **Excess Authorization** $E$ as the monetary gap between what the buyer has cryptographically authorized ($A_{\text{auth}}$) and the value of output the buyer actually acknowledged ($U_{\text{ack}} \cdot p$):
-
-$$E = A_{\text{auth}} - U_{\text{ack}} \cdot p$$
-
-- **Under Advance Maximum Fallback** ($A_{\text{auth}} = D$ when interrupted before final commitment):
-
-$$E_{\text{advance}} = D - U_{\text{ack}} \cdot p$$
-
-  For $U_{\text{ack}} = 50$ (`story`): $E_{\text{advance}} = 9{,}500{,}000\ \text{stroops} = 0.950\ \text{XLM}$ ($95\%$ excess).
-  For $U_{\text{ack}} = 25$ (`cut` & benchmark `interrupt`): $E_{\text{advance}} = 9{,}750{,}000\ \text{stroops} = 0.975\ \text{XLM}$ ($97.5\%$ excess).
-
-- **Under TokenFlow Batch Billing** ($A_{\text{auth}} = A_{k^*} = U_{\text{ack}} \cdot p$):
-
-$$E_{\text{TokenFlow}} = A_{k^*} - U_{\text{ack}} \cdot p = 0 \quad \forall\, k^* \in \{0, \dots, N\}$$
-
-Define **Provider Unpaid Delivered Exposure** $R_{\text{provider}}$ when the client receives batch $k^* + 1$ ($U_{\text{deliv}} = U_{\text{ack}} + u_{k^*+1}$) and withholds its ACK. Because SQLite enforces a partial unique index `CREATE UNIQUE INDEX outstanding ON batches((1)) WHERE a IS NULL`, **at most one unacknowledged batch can ever exist**:
-
-$$0 \le U_{\text{deliv}} - U_{\text{ack}} \le b_{\max} = 25 \implies R_{\text{provider}} \le b_{\max} \cdot p = 250{,}000\ \text{stroops} = 0.025\ \text{XLM}$$
-
-*(Note: Upstream provider compute expenditure for generation ahead of delivery is a separate operational cost not bounded by list-price token value.)*
-
----
-
-### 4.4 Dual Ed25519 & Soroban XDR Commitment Math
-
-Every accepted batch $k$ requires **two distinct Ed25519 signatures** from the buyer's dedicated commitment keypair $(sk, pk)$ registered as `CommitmentKey` in the Soroban channel's instance storage.
-
-#### 1. Canonical Content & Output Digests
-
-Let $T_k$ be the well-formed UTF-8 string of batch $k$, and $\text{SHA-256}(\cdot)$ output lowercase 64-character hex:
-
-$$d_k = \text{SHA-256}\!\left(\text{UTF-8}(T_k)\right)$$
-
-$$h^{\text{out}}_k = \begin{cases} \bigl[\text{SHA-256}(\text{JSON}(\text{ids}_k)),\; \text{eof}_k\bigr] & \text{local pinned Qwen2.5 } (\forall\, x \in \text{ids}_k,\; 0 \le x < 151{,}643) \\[6pt] \bigl[\text{SHA-256}(\text{JSON}(\text{cloud}_k)),\; \text{eof}_k\bigr] & \text{cloud logprobs-v1 } (\text{bytes}, \text{offset}, \text{completionTokens}, \text{emptyStop}) \\[6pt] \text{"fixture-unicode-v1"} & \text{deterministic Unicode fixture} \end{cases}$$
-
-#### 2. Application-Level Binding Signature ($\sigma^{\text{bind}}_k$)
-
-Binds protocol version, immutable session terms $\Theta$, batch index $k$, text digest $d_k$, output commitment $h^{\text{out}}_k$, unit count $u_k$, previous and cumulative stroops $(A_{k-1}, A_k)$, and the serialized HTTP 402 MPP challenge $C_k$:
-
-$$m^{\text{bind}}_k = \text{UTF-8}\!\Bigl(\text{JSON}\bigl[\,\text{"TokenFlow/3:stellar:testnet:25:10000"},\; \Theta,\; k,\; d_k,\; h^{\text{out}}_k,\; u_k,\; A_{k-1},\; A_k,\; C_k\,\bigr]\Bigr)$$
-
-$$\sigma^{\text{bind}}_k = \text{Ed25519\_Sign}_{sk}\!\left(m^{\text{bind}}_k\right) \in \{0,1\}^{512}$$
-
-#### 3. Soroban On-Chain Channel Voucher Commitment ($\sigma^{\text{vouch}}_k$)
-
-Must match the Soroban contract's `prepare_commitment(amount)` retval **byte-for-byte** (verified live in [live.ts](live.ts) via `simulateTransaction` and offline in [verify/validate.mjs](verify/validate.mjs)):
-
-$$N_{\text{hash}} = \text{SHA-256}\!\left(\text{"Test SDF Network ; September 2015"}\right) \in \{0,1\}^{256}$$
-
-$$M_{\text{chan}}(c, A_k) = \text{ScVal::Map}_{\text{XDR}}\!\left(\begin{aligned}
-\text{"amount"} &\mapsto \text{ScVal::I128}(A_k) \\
-\text{"channel"} &\mapsto \text{ScVal::Address}(c) \\
-\text{"domain"} &\mapsto \text{ScVal::Symbol}(\text{"chancmmt"}) \\
-\text{"network"} &\mapsto \text{ScVal::Bytes}(N_{\text{hash}})
-\end{aligned}\right)$$
-
-$$\sigma^{\text{vouch}}_k = \text{Ed25519\_Sign}_{sk}\!\left(M_{\text{chan}}(c, A_k)\right) \in \{0,1\}^{512}$$
-
-Because $M_{\text{chan}}$ domain-separates `network`, `channel`, and `domain`, any voucher replayed across channels or networks (e.g. Testnet vs. Pubnet) fails signature verification unconditionally (`rail.test.ts` & `core.test.ts`).
-
----
-
-### 4.5 Cloud Logprob-Byte Metering & UTF-8 Stream Invariants
-
-For OpenAI-compatible and NVIDIA NIM cloud streaming ([model.ts](model.ts), [cloud.test.ts](cloud.test.ts)), TokenFlow **never invents synthetic token counts or fake vocabulary IDs**. Instead, every request enables `logprobs: true` and `stream_options: { include_usage: true }` (plus `chat_template_kwargs: { enable_thinking: false }` for NVIDIA Nemotron 3):
-
-1. **Provider Descriptor Binding**:
-   $$\text{tokenizer}_{\text{cloud}} = \text{"cloud:"} \mathbin{\|} \text{provider} \mathbin{\|} \text{":logprobs-v1:"} \mathbin{\|} \text{model} \mathbin{\|} \text{":"} \mathbin{\|} \text{SHA-256}(\text{response\_id})$$
-   $$\text{modelHash}_{\text{cloud}} = \text{SHA-256}(\text{tokenizer}_{\text{cloud}})$$
-
-2. **Exact Byte-Array Unit Accounting**:
-   Each sampled token record $r_j$ provides raw byte array $\mathbf{b}_j \in \{0, \dots, 255\}^{m_j}$ ($1 \le m_j \le 4096$). Across batch $k$:
-   $$u_k = \left|\text{cloud.bytes}_k\right| \in \{1, \dots, 25\}, \qquad \text{offset}_k = \frac{A_{k-1}}{p} = \sum_{j=1}^{k-1} u_j$$
-
-3. **UTF-8 Multibyte BPE Reconstruction**:
-   Because BPE tokens can split partway through a multi-byte UTF-8 scalar (such as emojis or CJK characters), each token byte array is decoded incrementally via `TextDecoder('utf-8', { fatal: true, ignoreBOM: true })` with `{ stream: true }`, asserting exact byte-for-byte equality against the streamed `delta.content` before signing.
-
-4. **Final Usage Reconciliation & NVIDIA Empty-Stop Handling**:
-   On stream termination (`eof = true`), TokenFlow verifies:
-   $$\text{offset}_k + u_k + \mathbb{1}_{\text{emptyStop}} = \text{completion\_tokens}$$
-   If NVIDIA emits one trailing empty stop record (`bytes: null` on `finish_reason: "stop"`), `emptyStop = true` is signed into the cryptographic evidence for reconciliation, while billing **$0\ \text{stroops}$** for it. Any midstream empty record, missing logprob byte, mismatched `completion_tokens`, or missing `[DONE]` freezes billing for the affected output.
-
----
-
-### 4.6 Unilateral Close & Offline Watcher Deadline Math
-
-If the merchant gateway goes offline while holding signed vouchers, the buyer can recover unused escrow via unilateral close, while an independent watcher ([watch.ts](watch.ts)) protects the merchant's earned payout within the contract waiting window $W$:
-
-$$L_{\text{due}} = L_{\text{close\_start}} + W$$
-
-| Event | Ledger Constraint | Contract Action |
-|---|---|---|
-| Buyer calls `close_start()` | $L = L_{\text{close\_start}}$ | Sets `CloseEffectiveAtLedger` $= L_{\text{due}}$; freezes new batch issuance |
-| Watcher calls `settle`$(A_{k^*}, \sigma^{\text{vouch}}_{k^*})$ | $L_{\text{close\_start}} < L_{\text{settle}} < L_{\text{due}}$ | Pays $A_{k^*}$ to merchant before deadline expires |
-| Buyer calls `refund()` | $L_{\text{refund}} \ge L_{\text{due}}$ | Returns $D - A_{k^*}$ to buyer; channel balance becomes $0$ |
-
-In the recorded `watch` testnet proof ($W = 16$ ledgers):
-
-$$L_{\text{close\_start}} = 6{,}506{,}634 \implies L_{\text{due}} = 6{,}506{,}650$$
-$$L_{\text{settle}} = 6{,}506{,}635 \quad (\text{15 ledgers of safety margin before } L_{\text{due}})$$
-$$L_{\text{refund}} = 6{,}506{,}652 \ge 6{,}506{,}650 \quad \checkmark$$
-
----
-
-## 5. State Machines & Failure Journaling
-
-### Gateway Metering State Machine (`meter.ts` — SQLite WAL + Optimistic CAS)
-
-Every state change executes inside `BEGIN IMMEDIATE` with `WHERE revision = ? AND total = ? AND state = ?` so concurrent HTTP acknowledgments can never double-commit:
+[The gateway](meter.ts) uses SQLite WAL, a unique outstanding-offer index and a transaction that rechecks the current revision before committing. A repeated valid ACK returns the original receipt. A conflicting ACK cannot advance the same batch twice.
 
 ```mermaid
 stateDiagram-v2
@@ -386,7 +377,7 @@ stateDiagram-v2
     CAP --> [*] : Close & settle A_k* == cap
     CANCELLED --> [*] : Close & settle A_k*, refund (D - A_k*)
     DISCONNECTED --> [*] : Close & settle A_k*, refund (D - A_k*)
-    CLOSING --> [*] : Watcher settles A_k* before L_due
+    CLOSING --> [*] : Reconcile existing close and deadline
     PROVIDER_ERROR --> [*] : Close & settle prior valid A_k*
     EOF --> [*] : Close & settle A_k*
 ```
@@ -400,7 +391,7 @@ flowchart LR
     P["Prepare & Sign Tx<br/>Compute Hash H"] --> S["Persist XDR in Vault<br/>Mark UNKNOWN"]
     S --> Q["getTransaction(H)"]
     Q -->|"SUCCESS"| OK["Mark SUCCESS<br/>Extract Fee & Ledger"]
-    Q -->|"NOT_FOUND"| EXP{"TimeBounds<br/>maxTime > now?"}
+    Q -->|"NOT_FOUND"| EXP{"No prior success and<br/>unexpired time bounds?"}
     EXP -->|"No / Expired"| STOP["Mark EXPIRED_OR_PRUNED_UNKNOWN<br/>Halt for Manual Reconciliation<br/>(Never Resubmit Replacement)"]
     EXP -->|"Yes (Valid)"| SEND["sendTransaction(identical XDR)<br/>Mark PENDING"]
     SEND --> POLL["Poll getTransaction(H)<br/>up to 40 × 2s"]
@@ -410,11 +401,11 @@ flowchart LR
 
 ---
 
-## 6. Visual Benchmarks & Empirical Policy Analysis
+## 6. Policy benchmarks
 
-[compare.ts](compare.ts) replayed the exact `25 / 25 / 18` token structure from the recorded `story` session through real local SQLite WAL persistence and Ed25519 signing, alternating policy order (`batch` vs `advance`), **6 repetitions per policy across 4 scenarios = 48 local observations** ([evidence/bench.jsonl](evidence/bench.jsonl), [evidence/aggregate.json](evidence/aggregate.json)).
+[compare.ts](compare.ts) replays the archived story’s 25 / 25 / 18 token counts through local SQLite persistence and Ed25519 signing. It alternates policy order with six repetitions per policy in four scenarios. The [48 samples](evidence/bench.jsonl) and [aggregate results](evidence/aggregate.json) measure local metering and recovery only.
 
-### Chart 1 — Excess Buyer Authorization (XLM): Advance Max vs. TokenFlow Batch Billing
+### Excess authorization at interruption
 
 ```mermaid
 xychart-beta
@@ -425,9 +416,9 @@ xychart-beta
     bar [0.000, 0.000, 0.000, 0.000]
 ```
 
-> **Legend**: First bar = Reference `advance` maximum fallback ($0.975\ \text{XLM}$ excess on `interrupt` and `unpaid`). Second bar = **TokenFlow `batch` ACK policy ($0.000\ \text{XLM}$ excess across all 4 scenarios)**.
+> The advance policy authorizes 0.975 test XLM above usage in two scenarios. All four batch-policy values are zero.
 
-### Chart 2 — Local Metering Overhead (Median Milliseconds, 48 Observations)
+### Median local metering time
 
 ```mermaid
 xychart-beta
@@ -437,7 +428,7 @@ xychart-beta
     bar [15.27, 10.88, 4.45, 5.34, 4.49, 5.36, 21.88, 14.77]
 ```
 
-### Full 48-Observation Benchmark Table (`evidence/aggregate.json`)
+### Summary of 48 observations
 
 | Scenario / Policy | Runs ($n$) | Excess Auth (stroops) | Excess Auth (XLM) | Unpaid Delivered Tokens | Median Local Time |
 |---|---:|---:|---:|---:|---:|
@@ -454,22 +445,22 @@ xychart-beta
 
 ---
 
-## 7. Verified Stellar Testnet Proof Matrix
+## 7. Testnet receipts
 
-### Chart 3 — Recorded Stellar Testnet Escrow Split (1.000 XLM Deposit per Channel)
+### Dashboard runs
 
-```mermaid
-xychart-beta
-    title "Settled to Provider vs. Refunded to Buyer (XLM per 1.000 XLM Deposit)"
-    x-axis ["story (50/68 tok)", "cut (25/50 tok)", "watch (75/75 fixture)", "fresh repro (50/75 tok)"]
-    y-axis "Amount (test XLM)" 0 --> 1.05
-    bar [0.050, 0.025, 0.075, 0.050]
-    bar [0.950, 0.975, 0.925, 0.950]
-```
+Each row represents a separate Chrome session with a 1.000 test XLM deposit. The two completions reached their eight-token cap. Both interruptions had a 40-token cap. The browser recorded six acknowledged tokens at Stop. These newer receipts are separate from the public verifier’s three archived runs.
 
-> **Legend**: First bar = Paid to Provider (`0.050`, `0.025`, `0.075`, `0.050` XLM). Second bar = Refunded to Buyer (`0.950`, `0.975`, `0.925`, `0.950` XLM). Every channel closed with `balance = 0`.
+| Model and close transaction | Generated | Received | Billed | Paid | Refunded | Fees |
+|---|---:|---:|---:|---:|---:|---:|
+| [Qwen complete](https://stellar.expert/explorer/testnet/tx/89bad82f6e67c0e602e4005703245a4784a2e09f6c216a727da28bac04e0b103) | 8 | 8 | 8 | 0.008 | 0.992 | 0.0353522 |
+| [Qwen cancel](https://stellar.expert/explorer/testnet/tx/0f4a6622f1772d173e5109a4fa83ff64d8869dcebb61af446d5d1748f13367a5) | 31 | 31 | 6 | 0.006 | 0.994 | 0.0353522 |
+| [NVIDIA complete](https://stellar.expert/explorer/testnet/tx/330bf882ffa4e1822ac6b2bb1f1edd0ca45d8bc7dcc38b3f6e5b759fcd95048b) | 8 | 8 | 8 | 0.008 | 0.992 | 0.0352216 |
+| [NVIDIA cancel](https://stellar.expert/explorer/testnet/tx/969d952a405d881c2a856289ac0c3de840899fd5a0302ab56e432237672082bf) | 40 | 31 | 6 | 0.006 | 0.994 | 0.0352205 |
 
-### Verified On-Chain Runs Summary
+Generated, received and billed count tokens. All money columns use test XLM. NVIDIA generation comes from the provider’s completion usage. The browser’s Generated counter tracks output collected by TokenFlow and can lag provider computation.
+
+### Archived runs and separate preflight
 
 | Run | Mode | Generated | Acknowledged | Paid (XLM) | Refunded (XLM) | Total Fees (XLM, Separate) | Soroban Channel Contract |
 |---|---|---:|---:|---:|---:|---:|---|
@@ -499,43 +490,47 @@ xychart-beta
   - Open (ledger `6,513,580`): [`1b193332…9c33a9c56c205f4f`](https://stellar.expert/explorer/testnet/tx/1b1933327da3a49c1cd5d7cbd570e74249e984cf7ca8c51e9c33a9c56c205f4f)
   - Close & Refund (ledger `6,513,584`): [`e2f6ce18…49bce8a6d34b779e79`](https://stellar.expert/explorer/testnet/tx/e2f6ce18e827573333be9003908d6bb82be507cb34832d49bce8a6d34b779e79)
 
-**Transparency Note**: The spend cap covers inference only; Stellar network fees are separate and can exceed the deposit (as demonstrated by the `2.3421943 XLM` fresh contract upload). Original WASM and archived upload envelopes are withheld for build-path privacy; historical testnet Explorer uploads remain externally viewable. Neither run makes production pricing or savings claims.
+**Fee and privacy note.** The cap covers inference only. Network fees can exceed the deposit. The fresh contract upload alone cost 2.3421943 test XLM. The original WASM and archived upload envelopes are withheld for privacy. Historical testnet records may still expose a local build path. These measurements do not establish production pricing or savings.
 
 ---
 
-## 8. Security Model, Isolation & Limitations
+## 8. Security and limitations
 
-| Control | Implementation | What It Prevents |
+| Control | Implementation | Purpose |
 |---|---|---|
 | **Process-Isolated Verifier** | [boundary.ts](boundary.ts) + [verifier.ts](verifier.ts) launched with Node `--permission` explicit `--allow-fs-read` allowlist and empty `env: {}` | Verifier cannot read `.private` keys or secrets; startup self-probe rejects a read of `.private/buyer.wrap`. |
 | **Atomic Replay & Race Guard** | [meter.ts](meter.ts) SQLite `WAL`, `synchronous=FULL`, `fullfsync=ON`, partial unique index `outstanding`, optimistic CAS `revision` | Concurrent ACK races, duplicate over-billing, stale replay, and >1 unacknowledged outstanding batch. |
 | **Role Key Wrapping** | [vault.ts](vault.ts) encrypts buyer and merchant keys with distinct AES-256-GCM wrapping keys (`0o600` files, `0o700` dirs) | Accidental plaintext key exposure in logs, web bundles, or snapshots. |
 | **Local Web Guardrails** | [web/pages/api/session.ts](web/pages/api/session.ts) enforces `Host: 127.0.0.1:3064`, `Origin`, `x-tokenflow: local`, `HttpOnly; SameSite=Strict` cookie | Cross-origin CSRF, DNS rebinding, and public unauthenticated signing. |
-| **Browser Display Ticket** | [web/lib/delivery.ts](web/lib/delivery.ts) binds each signing step to a session-scoped UUID ticket after a `450ms` display review window (`20s` timeout) | Signing unrendered offers or approving offers after the user clicks Cancel. |
+| **Browser Display Ticket** | [web/lib/delivery.ts](web/lib/delivery.ts) binds each signing step to a session-scoped UUID ticket after a `450ms` display review window (`20s` timeout) | Restricts signing to one approved offer. A displayed approval may already be in flight at cancellation. |
 | **Idempotent XDR Journal** | [journal.ts](journal.ts) persists signed envelopes before broadcast and latches close intent | Double-spending or submitting conflicting replacement transactions after network uncertainty. |
 
-### Honest Scope Limitations
+### Limits of the demonstration
 
 - **Testnet only**: No mainnet funds, no production SLA, no formal contract audit claimed (`one-way-channel` is upstream experimental Apache-2.0 software).
 - **Same-user local custody**: The local orchestrator runs under one OS user; Node permissions do not defend against a compromised local root/same-user attacker.
-- **No public server-held signing keys**: Hosted deployments (Vercel / GitHub Pages) operate exclusively in **zero-wallet Verified Replay Mode**; live testnet signing is restricted to supervised local sessions (`127.0.0.1:3064` or CLI).
+- **Local signing only**. The public GitHub Pages payload is a static recording. Keep the signing API, model server, keys, journals and databases private and on loopback.
+- **Recovery limits**. No independent watcher continuously protects every dashboard run. A lost cookie can require manual recovery. See [security and recovery](docs/SECURITY.md).
 - **Cloud inference trust boundary**: Cloud logprob metering relies on the provider honestly reporting `logprobs` content bytes and `completion_tokens`; providers do not cryptographically sign inference. See [docs/SECURITY.md](docs/SECURITY.md).
 
 ---
 
-## 9. User Interfaces (Landing Page, 3-Pane Dashboard & Static Replay)
+## 9. Dashboard walkthrough
 
-TokenFlow ships two cohesive monochrome dark interfaces plus a zero-JavaScript archival viewer:
+The [overview](web/pages/index.tsx) explains the protocol and shows archived examples. The [workspace](web/pages/dashboard.tsx) uses the local API when available. **Replay** plays stored evidence. **Fund & send** creates a new testnet session.
 
-1. **Unified Next.js App (`web/`) — Ready for Vercel or Local (`127.0.0.1:3064`)**:
-   - **`/` ([web/pages/index.tsx](web/pages/index.tsx))**: Sculptural dark monochrome landing page (`Pay for the output. Not the interruption.`), Problem & Solution breakdown, 4-step *How it Works*, 3+2 Bento proof showcase, and expandable on-chain ACK ledger & 48-observation policy table.
-   - **`/dashboard` ([web/pages/dashboard.tsx](web/pages/dashboard.tsx))**: Codex/ChatGPT-style 3-pane workspace:
-     - **Left Pane**: `+ New Chat`, protocol navigation, persistent `Your Chats` session history, and `Soroban Channel Escrow` status card.
-     - **Center Pane**: Interactive model switcher (`Auto`, `NVIDIA Nemotron 3 Ultra`, `Local Qwen2.5-0.5B`), right-aligned user prompt bubble, left-aligned full-width streaming response prose, and pinned composer with inline spend cap & crimson `Cancel & settle` interrupt button.
-     - **Right Pane**: Real-time `Channel State` 6-step stepper, `Token Accounting` 6-cell telemetry, `Escrow Meter`, and `Verified Settlement & Soroban Channel` receipts.
-     - **Dual-Mode Detection**: Automatically runs live local inference + Stellar Testnet signing on `127.0.0.1:3064`, and switches cleanly to **Hosted Verified Replay Mode** (replaying the 3 real archived testnet sessions step-by-step with real Stellar Expert links) when hosted on Vercel.
-2. **Zero-JS Static Archival Viewer ([static/index.html](static/index.html) generated by [viewer.py](viewer.py))**:
-   - Self-contained offline HTML enforcing `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'` with zero scripts, zero forms, and zero external requests.
+1. Choose **Qwen** for local CPU inference or **NVIDIA** for cloud inference. Auto tries NVIDIA first, with Qwen as a fallback before the stream starts.
+2. Enter a non-sensitive prompt of up to 512 UTF-8 bytes. Set the inference cap to `0.040` for up to 40 output tokens. The channel deposits 1.000 test XLM regardless of the lower cap.
+3. Click **Fund & send** once. Watch Received, Acknowledged, Signed and Accepted. The counters can advance at different times.
+4. Click **Cancel & settle** during delivery. In the captured Qwen session below, 31 tokens had arrived, 6 were acknowledged and 25 remained unsigned.
+
+![Qwen cancellation with 31 received, 6 acknowledged, 25 unacknowledged and 0.006 test XLM accepted](docs/images/cancellation.png)
+
+5. Wait for **Verified settlement**. The receipt on the right shows the payout, explicit refund, network fees and links to the Stellar ledgers. Here, the channel closed at ledger 6517790.
+
+![Confirmed Qwen settlement showing 0.006 paid, 0.994 refunded, 0.0353522 in fees and zero channel balance](docs/images/settlement.png)
+
+If the outcome is **Unknown** or **Refund pending**, keep the session ID and journal. Use **Reconcile** on the original run when available. Never open a second payment to recover an uncertain transaction.
 
 ---
 
@@ -549,16 +544,16 @@ python3 -m http.server 8766 --bind 127.0.0.1 --directory static
 
 Open `http://127.0.0.1:8766/` (or open `static/index.html` directly offline). No model, wallet, or signing runs here.
 
-### 10.2 Independently Verify Archived Cryptographic Proofs Offline
+### 10.2 Verify the archived proofs
 
-Requires Node `26.14.0` and npm `11.21.3` (uses only released `@stellar/stellar-sdk@17.5.0`):
+Tested with Node `26.14.0` and npm `11.21.3`. Install the locked Stellar SDK dependencies once. After that, `node verify/validate.mjs` runs offline.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
 (cd verify && npm ci --ignore-scripts) && node verify/validate.mjs
 ```
 
-Expected output: `PASS` for `watch` (`3 ACKs`), `story` (`2 ACKs`), and `cut` (`1 ACK`), checking every Ed25519 binding/voucher signature, RPC envelope hash, native transfer event, and stroop conservation identity.
+Expect `PASS` for `watch` (`3 ACKs`), `story` (`2 ACKs`), and `cut` (`1 ACK`), checking signed ACKs, retained envelopes, transfer events and balance arithmetic. The [proof manifest](evidence/manifest.json) lists the three excluded uploads. Offline checks cannot establish consensus or prove human delivery. See [verification scope](docs/REVIEW.md).
 
 ### 10.3 Setup & Run the Full Automated Test Suite
 
@@ -566,24 +561,21 @@ From a disposable copy with Git and network access:
 
 ```sh
 sh setup.sh
-npm run check
-npm test
 ```
 
 `setup.sh` fetches and verifies the pinned `@stellar/mpp` commit (`59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1`) against `vendor.sha256`, applies the minimal `buildClose` export patch, builds, typechecks, and runs `rail.test.ts`, `core.test.ts`, and `cloud.test.ts` (including deterministic logprob-byte cloud streaming, crash/kill recovery across 3 Node processes, concurrent ACK races, and isolated verifier probes — zero provider API keys required).
 
-### 10.4 Run the Unified Next.js App (Local Dashboard or Vercel)
+### 10.4 Run the local dashboard
 
-**Local supervised dashboard (`http://127.0.0.1:3064`)**:
+Complete section 10.3 first. For live funding, build and inspect the channel in step 1 of section 10.5. For Qwen, also start the model in step 2. Return to the project root in another terminal before starting the dashboard.
 
 ```sh
 (cd web && npm ci --ignore-scripts && NEXT_TELEMETRY_DISABLED=1 npm run build)
-cd web && NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next start -H 127.0.0.1 -p 3064
+(cd web && NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next start -H 127.0.0.1 -p 3064)
 ```
 
 - Open `http://127.0.0.1:3064/` for the landing page and `http://127.0.0.1:3064/dashboard` for the 3-pane live dashboard.
-- Optional cloud acceleration: place `NVIDIA_API_KEY` (and optional `NVIDIA_MODEL`) in a gitignored `mode 600` `.env.local` file; never commit credentials.
-- **Deploy to Vercel**: Import the repository on Vercel and set **Root Directory** to `web` (`web/vercel.json` is preconfigured; no environment variables needed for Hosted Verified Replay Mode).
+- For cloud inference, configure `NVIDIA_API_KEY` and optionally `NVIDIA_MODEL` in a private, gitignored `.env.local` file before starting the server. Set file permissions to `600`. Never commit credentials.
 
 ### 10.5 Reproduce a Supervised Live Stellar Testnet Interruption (CLI)
 
@@ -597,7 +589,7 @@ cd web && NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next start -H 127.0.0.1 -p
      cargo build --locked -p channel --release --target wasm32v1-none
    export CHANNEL_BUILD="$PWD/target/wasm32v1-none/release/channel.wasm"
    ```
-   Copy and verify no personal paths exist in the binary before funding:
+   Return to the disposable TokenFlow root in the same shell. This scan catches common personal paths only. Inspect the binary and stop if the digest or paths are unexpected.
    ```sh
    test -f "$CHANNEL_BUILD" && cp "$CHANNEL_BUILD" channel.wasm &&
    python3 -c 'import pathlib,sys,re; b=pathlib.Path("channel.wasm").read_bytes(); sys.exit(bool(re.search(rb"[/\\](Users|home|private|Volumes)[/\\]",b)))' &&
@@ -614,14 +606,14 @@ cd web && NEXT_TELEMETRY_DISABLED=1 node_modules/.bin/next start -H 127.0.0.1 -p
    .review/llama-b8500/llama-server -m .review/model.gguf -ngl 0 -t 2 -np 1 -c 2048 --host 127.0.0.1 --port 8091 --no-webui
    ```
 
-3. **Execute one fresh testnet interruption & archive its proof** (preserve original `evidence/` in `recorded/` first):
+3. **Fund one new testnet channel**. In a second terminal at the disposable project root, preserve the archive first. Stop on any error. The CLI interrupts before the third ACK if the model reaches that offer.
    ```sh
-   test ! -e recorded && mv evidence recorded && mkdir evidence && cp recorded/model.sha256 recorded/server.sha256 evidence/
+   test ! -e recorded && mv evidence recorded && mkdir evidence && cp recorded/model.sha256 recorded/server.sha256 evidence/ &&
    node token-test.ts &&
-   TF_PROMPT='Write a lyrical ten-line poem about a lighthouse that dreams of sailing past the moon.' node live.ts story
+   TF_PROMPT='Write a lyrical ten-line poem about a lighthouse that dreams of sailing past the moon.' node live.ts story &&
    node evidence.ts --export --tokens --rpc && node archive.mjs
    ```
-   If interrupted or uncertain, keep `.private/` and resume with `node live.ts story <RUN_UUID>` — never fund a duplicate session to recover a pending one. For the offline-watcher fixture, run `sh offline.sh`.
+   If interrupted, keep `.private/` and run `node live.ts story RUN_UUID` with the original UUID. Never fund another session to recover a pending one. The separate fixture `sh offline.sh` funds another testnet session.
 
 ---
 
@@ -633,14 +625,14 @@ tokenflow/
 ├── LICENSE                    # MIT license for original TokenFlow code
 ├── LICENSE-channel            # Upstream Apache-2.0 license for experimental one-way-channel
 ├── THIRD_PARTY_NOTICES.md     # Exact upstream pins, revisions & attributions
-├── SHA256SUMS                 # SHA-256 manifest covering every tracked repository file
+├── SHA256SUMS                 # Checksums for release files and the manifest
 ├── release-manifest.json      # Structured checksum & proof index
 ├── setup.sh                   # Reproducible pinned @stellar/mpp fetch, patch, build & test script
 │
 ├── rail.ts                    # Integer stroop quote() & Soroban ScVal commitment builder
 ├── meter.ts                   # Durable SQLite WAL gateway & buyer ACK state machine
 ├── api.ts                     # HTTP 402 MPP challenge/credential server & batch delivery loop
-├── model.ts                   # NVIDIA/OpenAI logprob-byte SSE engine + local Qwen2.5 adapter
+├── model.ts                   # NVIDIA token-byte metering + local Qwen2.5 adapter
 ├── live.ts                    # End-to-end Stellar Testnet Soroban channel orchestrator
 ├── journal.ts                 # Pre-broadcast XDR journal & idempotent submission/recovery
 ├── vault.ts                   # AES-256-GCM wrapped per-role key storage & exclusive run locks
@@ -655,7 +647,7 @@ tokenflow/
 ├── verify/                    # Standalone offline cryptographic verifier (validate.mjs)
 ├── evidence/                  # Public verified receipts, proofs, RPC archives & bench.jsonl
 ├── static/index.html          # Zero-JS CSP-locked recorded replay explorer (GitHub Pages)
-├── docs/                      # REVIEW.md (audit scope) & SECURITY.md (recovery & cloud metering)
+├── docs/                      # Review scope, security notes and README images
 └── web/                       # Unified Next.js 16 + Tailwind dark app (/ landing + /dashboard)
     ├── pages/index.tsx        # Monochrome dark landing page & on-chain proof explorer
     ├── pages/dashboard.tsx    # 3-pane Codex-style workspace (Local Live + Hosted Replay)
