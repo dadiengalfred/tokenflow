@@ -541,7 +541,7 @@ From a disposable copy with Git and network access:
 sh setup.sh
 ```
 
-`setup.sh` fetches and verifies the pinned `@stellar/mpp` commit (`59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1`) against `vendor.sha256`, applies the minimal `buildClose` export patch, builds, typechecks, and runs `rail.test.ts`, `core.test.ts`, and `cloud.test.ts` (including deterministic cloud streaming with logprob bytes, crash/kill recovery across 3 Node processes, concurrent ACK races, and isolated verifier probes without provider API keys).
+`setup.sh` fetches and verifies the pinned `@stellar/mpp` commit (`59a6c8d9d0e46db58bc2e3cdbbd2332fbf3756b1`) against `vendor.sha256`, applies the minimal `buildClose` export patch, builds, typechecks, and runs `rail.test.ts`, `core.test.ts`, `cloud.test.ts`, and `chat.test.ts` (including deterministic cloud streaming with logprob bytes, crash/kill recovery across 3 Node processes, concurrent ACK races, and isolated verifier probes without provider API keys).
 
 ### 10.4 Run the local dashboard
 
@@ -619,7 +619,7 @@ tokenflow/
 ├── compare.ts / benchmark.ts  # Compare advance and batch policies across 48 observations
 ├── evidence.ts / archive.mjs  # Receipt exporter & Stellar RPC envelope archiver
 ├── viewer.py                  # Static HTML generator without JavaScript -> static/index.html
-├── rail.test.ts / core.test.ts / cloud.test.ts  # Vitest verification suites
+├── rail.test.ts / core.test.ts / cloud.test.ts / chat.test.ts  # Vitest verification suites
 │
 ├── verify/                    # Standalone offline cryptographic verifier (validate.mjs)
 ├── evidence/                  # Public verified receipts, proofs, RPC archives & bench.jsonl

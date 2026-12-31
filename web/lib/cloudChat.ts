@@ -1,12 +1,11 @@
-import type { Turn } from './browserModel'
-
+export type Turn = { role: 'user' | 'assistant'; content: string }
 export type Usage = { generated?: number; received?: number }
 
 export async function cloudReply(
   turns: Turn[],
   signal: AbortSignal,
-  onText: (text: string) => void,
-  onUsage: (usage: Usage) => void,
+  onText: (text: string) => void | Promise<void>,
+  onUsage: (usage: Usage) => void | Promise<void>,
   maxTokens?: number,
 ) {
   const messages = turns.slice(-11)
@@ -21,18 +20,24 @@ export async function cloudReply(
   if (!res.ok || !res.body) throw Error(String(res.status))
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let pending = ''
-  for (;;) {
-    const chunk = await reader.read()
-    if (chunk.done) throw Error('interrupted')
-    const lines = (pending + chunk.value).split('\n')
-    pending = lines.pop()!
-    for (const line of lines) {
-      const event = JSON.parse(line)
-      if (signal.aborted) return
-      if (event.received != null) onUsage({ received: event.received })
-      if (event.generated != null) onUsage({ generated: event.generated })
-      if (event.done) return
-      if (!signal.aborted && event.text) onText(event.text)
+  try {
+    for (;;) {
+      const chunk = await reader.read()
+      if (chunk.done) throw Error('interrupted')
+      const lines = (pending + chunk.value).split('\n')
+      pending = lines.pop()!
+      for (const line of lines) {
+        const event = JSON.parse(line)
+        if (signal.aborted) return
+        // Awaited so a caller can pause the stream until a batch is signed.
+        if (event.received != null) await onUsage({ received: event.received })
+        if (event.generated != null) await onUsage({ generated: event.generated })
+        if (event.done) return
+        if (!signal.aborted && event.text) await onText(event.text)
+      }
     }
+  } finally {
+    // Stops the provider when the caller fails or cancels.
+    reader.cancel().catch(() => {})
   }
 }

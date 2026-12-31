@@ -85,10 +85,12 @@ export async function ensureTestnetWallet(signal?: AbortSignal): Promise<Ephemer
   return funded
 }
 
+// Takes no abort signal on purpose. Once sent, the deposit can land on Stellar
+// even if the browser stops listening, and only the reply holds the key needed
+// to settle it. Stop is handled after the channel is open.
 export async function openTestnetChannel(
   wallet: EphemeralWallet,
   budget: string,
-  signal?: AbortSignal,
 ): Promise<OpenChannelResult> {
   return postChannel<OpenChannelResult>(
     {
@@ -97,7 +99,6 @@ export async function openTestnetChannel(
       merchantSecret: wallet.merchantSecret,
       budget,
     },
-    signal,
   )
 }
 

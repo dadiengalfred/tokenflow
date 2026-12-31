@@ -12,6 +12,7 @@ import recorded from '../lib/recorded-data.json'
 import { stoppedReplay } from '../lib/replay'
 import { cloudReply, type Usage } from '../lib/cloudChat'
 import { reply as browserReply, type Turn } from '../lib/browserModel'
+import { BatchGate } from '../lib/batchGate'
 import {
   ensureTestnetWallet,
   openTestnetChannel,
@@ -900,52 +901,13 @@ export default function DashboardPage() {
     let wallet: Awaited<ReturnType<typeof ensureTestnetWallet>> | null = null
     let opened: Awaited<ReturnType<typeof openTestnetChannel>> | null = null
     let generatedTokens = 0
-    let receivedTokens = 0
-    let queuedAckUnits = 0
-    let ackUnits = 0
     let ackStroops = 0n
     let highestSig = ''
     let pieceCount = 0
-    let ackChain: Promise<void> = Promise.resolve()
+    let gate: BatchGate | null = null
 
     const patchLive = (patch: Partial<TurnSettlement>) => {
       setLiveTurn((prev) => (prev ? { ...prev, ...patch } : prev))
-    }
-
-    const enqueueAck = (unitsToAck: number) => {
-      if (!opened || unitsToAck <= 0 || controller.signal.aborted) return
-      const ch = opened.channel
-      const secret = opened.commitSecret
-      const lim = opened.limit
-      ackChain = ackChain.then(async () => {
-        if (controller.signal.aborted) return
-        const allowed = Math.min(unitsToAck, lim - ackUnits, 25)
-        if (allowed <= 0) return
-        patchLive({ status: 'Awaiting ACK' })
-        try {
-          const res = await signBatchVoucher({
-            channel: ch,
-            commitSecret: secret,
-            previousStroops: String(ackStroops),
-            units: allowed,
-            limit: lim,
-          })
-          // If user clicked Stop while ACK was signing, do not advance commitment.
-          if (controller.signal.aborted) return
-          ackUnits += allowed
-          ackStroops = BigInt(res.amount)
-          highestSig = res.signature
-          patchLive({
-            status: 'Receiving',
-            acknowledged: ackUnits,
-            unacknowledged: Math.max(0, receivedTokens - ackUnits),
-            signed: res.amountXlm,
-            accepted: res.amountXlm,
-          })
-        } catch (err) {
-          if (!controller.signal.aborted) throw err
-        }
-      })
     }
 
     try {
@@ -955,101 +917,86 @@ export default function DashboardPage() {
 
       // 2. Open a fresh real Soroban one-way payment channel on Stellar Testnet
       patchLive({ status: 'Opening channel' })
-      opened = await openTestnetChannel(wallet, budget, controller.signal)
+      opened = await openTestnetChannel(wallet, budget)
+      const { channel, commitSecret, limit } = opened
+      if (controller.signal.aborted) throw new Error('aborted')
       patchLive({
         status: 'Generating',
-        channel: opened.channel,
+        channel,
         channelUrl: opened.channelUrl,
       })
-      if (controller.signal.aborted) throw new Error('aborted')
 
-      // 3. Stream real tokens in verified 6 -> 25 batches with real Ed25519 Soroban vouchers
-      const onPiece = (piece: string) => {
-        if (controller.signal.aborted) return
-        output += piece
-        pieceCount += 1
-        setPendingTurns(buildSnapshot())
-        if (!useCloud && opened) {
-          receivedTokens = Math.min(opened.limit, pieceCount)
-          generatedTokens = Math.max(generatedTokens, receivedTokens)
+      // 3. Stream real tokens in verified 6 -> 25 batches with real Ed25519 Soroban vouchers.
+      // The gate pauses the stream, so at most one batch is ever delivered but unsigned.
+      const live = new BatchGate(
+        limit,
+        async (units) => {
+          patchLive({ status: 'Awaiting ACK' })
+          const res = await signBatchVoucher({
+            channel,
+            commitSecret,
+            previousStroops: String(ackStroops),
+            units,
+            limit,
+          })
+          // If user clicked Stop while ACK was signing, do not advance commitment.
+          if (controller.signal.aborted) return false
+          ackStroops = BigInt(res.amount)
+          highestSig = res.signature
+          patchLive({ signed: res.amountXlm, accepted: res.amountXlm })
+          return true
+        },
+        ({ received, acknowledged }) => {
+          if (controller.signal.aborted) return
+          generatedTokens = Math.max(generatedTokens, received)
           patchLive({
             status: 'Receiving',
             generated: generatedTokens,
-            received: receivedTokens,
-            unacknowledged: Math.max(0, receivedTokens - ackUnits),
+            received,
+            acknowledged,
+            unacknowledged: received - acknowledged,
           })
-          const threshold = queuedAckUnits === 0 ? 6 : 25
-          while (
-            !controller.signal.aborted &&
-            receivedTokens - queuedAckUnits >= threshold &&
-            queuedAckUnits < opened.limit
-          ) {
-            const batchSize = Math.min(threshold, opened.limit - queuedAckUnits)
-            queuedAckUnits += batchSize
-            enqueueAck(batchSize)
-          }
-        }
+        },
+      )
+      gate = live
+      controller.signal.addEventListener('abort', () => live.stop())
+
+      const show = (piece: string) => {
+        if (controller.signal.aborted) return
+        output += piece
+        setPendingTurns(buildSnapshot())
       }
 
       if (useCloud) {
         await cloudReply(
           contextTurns,
           controller.signal,
-          onPiece,
-          (u) => {
-            if (controller.signal.aborted || !opened) return
-            if (typeof u.received === 'number') {
-              receivedTokens = Math.min(opened.limit, Math.max(receivedTokens, u.received))
-            }
+          show,
+          async (u) => {
             if (typeof u.generated === 'number') {
               generatedTokens = Math.max(generatedTokens, u.generated)
-            } else {
-              generatedTokens = Math.max(generatedTokens, receivedTokens)
             }
-            patchLive({
-              status: 'Receiving',
-              generated: generatedTokens,
-              received: receivedTokens,
-              unacknowledged: Math.max(0, receivedTokens - ackUnits),
-            })
-            const threshold = queuedAckUnits === 0 ? 6 : 25
-            while (
-              !controller.signal.aborted &&
-              receivedTokens - queuedAckUnits >= threshold &&
-              queuedAckUnits < opened.limit
-            ) {
-              const batchSize = Math.min(threshold, opened.limit - queuedAckUnits)
-              queuedAckUnits += batchSize
-              enqueueAck(batchSize)
-            }
+            if (typeof u.received === 'number') await live.receive(u.received)
           },
-          opened.limit,
+          limit,
         )
       } else {
         await browserReply(
           contextTurns,
           controller.signal,
           (st) => patchLive({ status: st === 'Thinking…' ? 'Generating' : 'Receiving' }),
-          onPiece,
+          async (piece) => {
+            pieceCount += 1
+            await live.receive(pieceCount)
+            show(piece)
+          },
         )
       }
 
       // Final batch reconciliation on clean completion (never on Stop!)
-      if (!controller.signal.aborted && opened) {
-        const finalTotal = Math.min(
-          opened.limit,
-          Math.max(receivedTokens, generatedTokens, pieceCount),
-        )
-        receivedTokens = finalTotal
-        generatedTokens = Math.max(generatedTokens, finalTotal)
-        while (queuedAckUnits < finalTotal) {
-          const step = Math.min(25, finalTotal - queuedAckUnits)
-          queuedAckUnits += step
-          enqueueAck(step)
-        }
+      if (!controller.signal.aborted) {
+        await live.finish(Math.max(live.received, generatedTokens))
       }
-
-      await ackChain
       if (!output && !controller.signal.aborted) throw new Error('empty')
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -1070,8 +1017,10 @@ export default function DashboardPage() {
 
     // Wait for any already-dispatched ACK promise before settling
     try {
-      await ackChain
+      await gate?.settled()
     } catch {}
+    const receivedTokens = gate?.received ?? 0
+    const ackUnits = gate?.acknowledged ?? 0
 
     // 4. ALWAYS settle & refund the opened Soroban channel on Stellar Testnet (normal OR stopped!)
     let finalSettlement: TurnSettlement | undefined
@@ -1079,6 +1028,8 @@ export default function DashboardPage() {
       patchLive({
         status: 'Settling',
         settling: true,
+        channel: opened.channel,
+        channelUrl: opened.channelUrl,
         cancel: controller.signal.aborted,
         generated: Math.max(generatedTokens, receivedTokens),
         received: receivedTokens,

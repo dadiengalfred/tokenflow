@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "vitest run rail.test.ts core.test.ts cloud.test.ts --reporter=verbose --testTimeout=120000",
+    "test": "vitest run rail.test.ts core.test.ts cloud.test.ts chat.test.ts --reporter=verbose --testTimeout=120000",
     "demo": "node live.ts interrupt",
     "build": "tsc -p vendor",
     "compat": "node demo.ts",

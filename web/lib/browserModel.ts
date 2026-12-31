@@ -1,6 +1,7 @@
 import type { Wllama } from '@wllama/wllama'
+import type { Turn } from './cloudChat'
 
-export type Turn = { role: 'user' | 'assistant'; content: string }
+export type { Turn }
 const modelUrl =
   'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf'
 const modelBytes = 491400032
@@ -87,7 +88,7 @@ export async function reply(
   turns: Turn[],
   signal: AbortSignal,
   status: (s: string) => void,
-  stream: (s: string) => void,
+  stream: (s: string) => void | Promise<void>,
 ) {
   const engine = await load(signal, status)
   signal.throwIfAborted()
@@ -105,22 +106,32 @@ export async function reply(
   if (history[0]?.role === 'assistant') history.shift()
   if (!history.length) throw Error('length')
   status('Thinking…')
-  await engine.createChatCompletion({
-    messages: [
-      {
-        role: 'system',
-        content:
-          'You are a helpful assistant. Answer clearly and concisely. Use conversation context for follow-up questions.',
+  // Pieces wait their turn, so a caller can hold them until a batch is signed.
+  // If the caller fails, the model stops generating.
+  const failed = new AbortController()
+  let delivery = Promise.resolve()
+  try {
+    await engine.createChatCompletion({
+      messages: [
+        {
+          role: 'system',
+          content:
+            'You are a helpful assistant. Answer clearly and concisely. Use conversation context for follow-up questions.',
+        },
+        ...history,
+      ],
+      stream: true,
+      temperature: 0.4,
+      max_tokens: 512,
+      abortSignal: AbortSignal.any([signal, failed.signal]),
+      onData(chunk) {
+        const text = chunk.choices[0]?.delta?.content
+        if (!text) return
+        delivery = delivery.then(() => (signal.aborted ? undefined : stream(text)))
+        delivery.catch(() => failed.abort())
       },
-      ...history,
-    ],
-    stream: true,
-    temperature: 0.4,
-    max_tokens: 512,
-    abortSignal: signal,
-    onData(chunk) {
-      const text = chunk.choices[0]?.delta?.content
-      if (text && !signal.aborted) stream(text)
-    },
-  })
+    })
+  } finally {
+    await delivery
+  }
 }
