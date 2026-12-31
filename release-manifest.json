@@ -105,7 +105,7 @@
     "web/pages/api/chat.ts": "184ebf5011076f2659b6bfd61c45cf0dcae2bb7267dc1ab44073fe8ce1b759e6",
     "web/pages/api/info.ts": "930b2573537c2907134800e3f0886065dcf97eb57e21c6d0cf73e380bfb79b6f",
     "web/pages/api/session.ts": "e44c6f2ec5dd0485deafaa7eec16f230441819bee28a5daec63af05f55a8002e",
-    "web/pages/dashboard.tsx": "cc3fde4bf2f7e83e162ae4d18e9f9d66a60e2dac31a162685341137d58f650cd",
+    "web/pages/dashboard.tsx": "87a65a933acc50d01dfd1f3a2caeae2d75cee221cd079339025ca4ae4de22267",
     "web/pages/index.tsx": "917e3da7aaabcfdf87b65baba8781efde5e89001794938d376d3f5cec463849c",
     "web/pages/style.css": "221e7a6f77eccb8e8a3e43e7ccd982ec0b143069da141df9bac27905c1ea03d4",
     "web/postcss.config.js": "8f0ba0120cef42670584d79946b78717a975fdb5e20728790718317a8b1c735e",

@@ -1282,30 +1282,64 @@ export default function DashboardPage() {
           </span>
         </div>
 
-        {/* Sole <button> on page for browser.mjs compatibility */}
-        <button
-          type="button"
-          className={`tf-send-btn${s.running || chatBusy ? ' stop' : ''}`}
-          disabled={actionDisabled}
-          onClick={handleAction}
-        >
-          <span>{actionLabel}</span>
-          {s.running || chatBusy ? (
-            <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-              <rect x="2" y="2" width="8" height="8" rx="1.5" />
-            </svg>
-          ) : (
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M14 2L7.2 8.8M14 2l-4.2 12-2.6-5.2L2 6.2 14 2z"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          )}
-        </button>
+        <div className="flex items-center gap-2">
+          {isHosted && isProofView ? (
+            <span
+              role="button"
+              tabIndex={locked ? -1 : 0}
+              aria-disabled={locked}
+              onClick={() => {
+                if (!locked) startHostedReplay(selectedRunKey)
+              }}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && !locked) {
+                  e.preventDefault()
+                  startHostedReplay(selectedRunKey)
+                }
+              }}
+              className={
+                'tf-send-btn stop select-none ' +
+                (locked ? 'opacity-40 pointer-events-none' : '')
+              }
+            >
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M2.75 8a5.25 5.25 0 1 0 1.4-3.57M2.75 2.75v2.75H5.5"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <span>Replay</span>
+            </span>
+          ) : null}
+
+          {/* Sole <button> on page for browser.mjs compatibility */}
+          <button
+            type="button"
+            className={`tf-send-btn${s.running || chatBusy ? ' stop' : ''}`}
+            disabled={actionDisabled}
+            onClick={handleAction}
+          >
+            <span>{actionLabel}</span>
+            {s.running || chatBusy ? (
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="2" width="8" height="8" rx="1.5" />
+              </svg>
+            ) : (
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M14 2L7.2 8.8M14 2l-4.2 12-2.6-5.2L2 6.2 14 2z"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -1584,22 +1618,6 @@ export default function DashboardPage() {
                   ? 'Turn 1 is a verified Stellar Testnet proof. Type below to continue chatting via NVIDIA.'
                   : 'Continuous live chat via NVIDIA. Run locally on 127.0.0.1:3064 for live Soroban signing.'}
               </span>
-              {isProofView && !locked ? (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => startHostedReplay(selectedRunKey)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      startHostedReplay(selectedRunKey)
-                    }
-                  }}
-                  className="font-mono text-emerald-300 hover:text-emerald-200 whitespace-nowrap cursor-pointer"
-                >
-                  ↻ Replay proof
-                </span>
-              ) : null}
             </div>
           ) : null}
 
