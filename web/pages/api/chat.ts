@@ -72,13 +72,18 @@ export default async function chat(req: NextApiRequest, res: NextApiResponse) {
         const event = JSON.parse(data)
         if (event.error) throw Error()
         const records = event.choices?.[0]?.logprobs?.content
-        if (Array.isArray(records)) received += records.length
+        const text = event.choices?.[0]?.delta?.content
+        if (Array.isArray(records) && records.length > 0) {
+          received += records.length
+          res.write(JSON.stringify({ received }) + '\n')
+        } else if (typeof text === 'string' && text) {
+          received += 1
+          res.write(JSON.stringify({ received }) + '\n')
+        }
         const generated = event.usage?.completion_tokens
         if (Number.isSafeInteger(generated) && generated >= 0) {
           res.write(JSON.stringify({ generated }) + '\n')
         }
-        if (records?.length) res.write(JSON.stringify({ received }) + '\n')
-        const text = event.choices?.[0]?.delta?.content
         if (typeof text === 'string' && text) res.write(JSON.stringify({text}) + '\n')
       }
     }

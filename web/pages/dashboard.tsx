@@ -219,6 +219,30 @@ function isValidTurnArray(val: unknown): val is HostedTurn[] {
   )
 }
 
+function sumTurnUsage(
+  turns: HostedTurn[],
+  fallback?: Usage,
+): { generated: number; received: number } {
+  let generated = 0
+  let received = 0
+  let hasTurnUsage = false
+  for (const t of turns) {
+    if (t.role !== 'assistant' || !t.usage) continue
+    hasTurnUsage = true
+    const rec = t.usage.received ?? t.usage.generated ?? 0
+    const gen = t.usage.generated ?? t.usage.received ?? 0
+    received += rec
+    generated += gen
+  }
+  if (!hasTurnUsage && fallback) {
+    return {
+      generated: fallback.generated ?? fallback.received ?? 0,
+      received: fallback.received ?? fallback.generated ?? 0,
+    }
+  }
+  return { generated, received }
+}
+
 export default function DashboardPage() {
   const router = useRouter()
   const [envMode, setEnvMode] = useState<'detecting' | 'local' | 'hosted'>('detecting')
@@ -808,11 +832,17 @@ export default function DashboardPage() {
       ]
       setPendingTurns(nextFollowups)
 
+      let pieceCount = 0
       try {
         const onPiece = (piece: string) => {
           output += piece
+          pieceCount += 1
           setChatStatus('Streaming…')
           setPendingTurns(buildSnapshot())
+          if (!useCloud) {
+            totals = { generated: pieceCount, received: pieceCount }
+            setLiveUsage(totals)
+          }
         }
         if (useCloud) {
           await cloudReply(contextTurns, controller.signal, onPiece, (u) => {
@@ -842,13 +872,17 @@ export default function DashboardPage() {
         }
       } finally {
         if (output) {
+          const finalUsage: Usage = {
+            generated: totals.generated ?? totals.received ?? pieceCount,
+            received: totals.received ?? totals.generated ?? pieceCount,
+          }
           const finalFollowups: HostedTurn[] = [
             ...nextFollowups,
-            { role: 'assistant', content: output, modelLabel: label, usage: totals },
+            { role: 'assistant', content: output, modelLabel: label, usage: finalUsage },
           ]
           persistProofFollowups({
             ...proofFollowups,
-            [proofId]: { turns: finalFollowups, usage: totals, updated: Date.now() },
+            [proofId]: { turns: finalFollowups, usage: finalUsage, updated: Date.now() },
           })
         } else {
           setPrompt(request)
@@ -881,11 +915,17 @@ export default function DashboardPage() {
     setSession({ status: 'Live chat' })
     setPendingTurns(nextTurns)
 
+    let customPieceCount = 0
     try {
       const onPiece = (piece: string) => {
         output += piece
+        customPieceCount += 1
         setChatStatus('Streaming…')
         setPendingTurns(buildSnapshot())
+        if (!useCloud) {
+          totals = { generated: customPieceCount, received: customPieceCount }
+          setLiveUsage(totals)
+        }
       }
       if (useCloud) {
         await cloudReply(contextTurns, controller.signal, onPiece, (u) => {
@@ -915,14 +955,18 @@ export default function DashboardPage() {
       }
     } finally {
       if (output) {
+        const finalUsage: Usage = {
+          generated: totals.generated ?? totals.received ?? customPieceCount,
+          received: totals.received ?? totals.generated ?? customPieceCount,
+        }
         const finalTurns: HostedTurn[] = [
           ...nextTurns,
-          { role: 'assistant', content: output, modelLabel: label, usage: totals },
+          { role: 'assistant', content: output, modelLabel: label, usage: finalUsage },
         ]
         const nextThread: CustomThread = {
           id: threadId,
           cloud: useCloud,
-          usage: totals,
+          usage: finalUsage,
           budget,
           turns: finalTurns,
           updated: Date.now(),
@@ -1162,54 +1206,67 @@ export default function DashboardPage() {
           ? 'Reconcile'
           : 'Fund & send'
 
-  // Right-rail telemetry calculations (100% truthful to Stellar proof vs live NVIDIA turns)
-  const activeCustomUsage = activeCustomId
-    ? chatBusy
-      ? liveUsage
-      : activeCustomThread?.usage
-    : undefined
-  const activeLiveUsage = isProofView
-    ? chatBusy
-      ? liveUsage
-      : activeProofUsage
-    : activeCustomUsage
+  // Right-rail telemetry calculations (cumulative across continuous turns, truthful to Stellar proof)
+  const streamingGen = chatBusy
+    ? (liveUsage.generated ?? liveUsage.received ?? 0)
+    : 0
+  const streamingRec = chatBusy
+    ? (liveUsage.received ?? liveUsage.generated ?? 0)
+    : 0
+
+  const proofFollowupTotals = useMemo(
+    () => sumTurnUsage(activeProofFollowups, activeProofUsage),
+    [activeProofFollowups, activeProofUsage],
+  )
+  const customThreadTotals = useMemo(
+    () => sumTurnUsage(activeCustomThread?.turns ?? [], activeCustomThread?.usage),
+    [activeCustomThread],
+  )
+
+  const liveFollowupGen = isProofView && !s.running
+    ? proofFollowupTotals.generated + streamingGen
+    : 0
+  const liveFollowupRec = isProofView && !s.running
+    ? proofFollowupTotals.received + streamingRec
+    : 0
+
+  const customTotalGen = customThreadTotals.generated + (activeCustomId ? streamingGen : 0)
+  const customTotalRec = customThreadTotals.received + (activeCustomId ? streamingRec : 0)
 
   const rightGenerated = isHosted
     ? isProofView
-      ? chatBusy
-        ? (liveUsage.generated ?? liveUsage.received ?? s.generated)
-        : s.generated
+      ? (s.generated ?? 0) + liveFollowupGen
       : activeCustomId
-        ? (activeCustomUsage?.generated ?? activeCustomUsage?.received ?? null)
+        ? customTotalGen
         : 0
     : s.generated
 
   const rightReceived = isHosted
     ? isProofView
-      ? chatBusy
-        ? (liveUsage.received ?? s.n)
-        : s.n
+      ? (s.n ?? 0) + liveFollowupRec
       : activeCustomId
-        ? (activeCustomUsage?.received ?? null)
+        ? customTotalRec
         : 0
     : s.n
 
   const rightAcknowledged = isHosted
     ? isProofView
       ? s.units
-      : null
+      : 0
     : acknowledged
 
   const rightUnacknowledged = isHosted
     ? isProofView
-      ? s.unacknowledged
-      : null
+      ? (s.unacknowledged ?? 0) + liveFollowupRec
+      : activeCustomId
+        ? customTotalRec
+        : 0
     : envMode === 'local' && acknowledged != null
       ? s.n - acknowledged
       : s.unacknowledged
 
-  const rightSigned = isHosted ? (isProofView ? s.signed : null) : s.signed
-  const rightAccepted = isHosted ? (isProofView ? s.ack : null) : s.ack
+  const rightSigned = isHosted ? (isProofView ? s.signed : '0.000') : s.signed
+  const rightAccepted = isHosted ? (isProofView ? s.ack : '0.000') : s.ack
 
   const composerBox = (
     <div className="tf-composer p-3.5 sm:p-4 w-full">
@@ -1944,13 +2001,13 @@ export default function DashboardPage() {
               accepted={rightAccepted}
               unit={unit}
             />
-            {isHosted && isProofView && (chatBusy || activeLiveUsage?.generated != null || activeLiveUsage?.received != null) ? (
+            {isHosted && isProofView && liveFollowupRec > 0 ? (
               <p className="mt-2 text-[11px] font-mono text-zinc-400 leading-relaxed">
-                Latest live follow-up: {activeLiveUsage?.generated ?? activeLiveUsage?.received ?? 0} tok via NVIDIA · no extra XLM spent.
+                Turn 1 verified: {s.units}/{s.generated} tok ({s.ack} XLM) · Live follow-ups: +{liveFollowupGen} tok (unbilled).
               </p>
             ) : isHosted && !isProofView ? (
               <p className="mt-2 text-[11px] text-zinc-400 leading-relaxed">
-                Live NVIDIA tokens shown above. Hosted chat does not sign or spend XLM.
+                Cumulative live tokens shown above. Hosted chat does not sign or spend XLM.
               </p>
             ) : null}
           </div>
