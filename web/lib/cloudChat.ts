@@ -1,6 +1,8 @@
 import type { Turn } from './browserModel'
 
-export async function cloudReply(turns: Turn[], signal: AbortSignal, onText: (text:string) => void) {
+export type Usage = { generated?: number; received?: number }
+
+export async function cloudReply(turns: Turn[], signal: AbortSignal, onText: (text:string) => void, onUsage: (usage: Usage) => void) {
   const messages = turns.slice(-11)
   const encoder = new TextEncoder()
   while (messages.length > 1 && (messages[1].content.length > 8000 ||
@@ -20,6 +22,9 @@ export async function cloudReply(turns: Turn[], signal: AbortSignal, onText: (te
     pending = lines.pop()!
     for (const line of lines) {
       const event = JSON.parse(line)
+      if (signal.aborted) return
+      if (event.received != null) onUsage({ received: event.received })
+      if (event.generated != null) onUsage({ generated: event.generated })
       if (event.done) return
       if (!signal.aborted && event.text) onText(event.text)
     }

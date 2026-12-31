@@ -231,14 +231,14 @@ export const SessionSidebar = memo(function SessionSidebar({
       </div>
 
       {/* Bottom Monochrome Escrow Card */}
-      {browserChat ? <p className="text-xs px-2 text-zinc-500 py-4">Chat history on this device</p> : <div className="tf-pro-card p-3.5 mt-4">
+      <div className="tf-pro-card p-3.5 mt-4">
         <div className="flex items-center justify-between gap-2 mb-2">
           <span className="w-7 h-7 rounded-lg bg-white/[0.08] border border-white/[0.14] grid place-items-center text-white flex-none">
             <DiamondMark className="w-4 h-4" />
           </span>
           <span
             role="status"
-            title={isHosted ? 'Verified Replay' : modelBuild || 'Model offline'}
+            title={browserChat ? 'Recorded proofs' : isHosted ? 'Verified Replay' : modelBuild || 'Model offline'}
             className={
               'inline-flex items-center gap-1.5 font-mono text-[10.5px] min-w-0 ' +
               (modelReady ? 'text-emerald-400' : 'text-amber-400')
@@ -251,7 +251,7 @@ export const SessionSidebar = memo(function SessionSidebar({
               }
             />
             <span className="truncate">
-              {isHosted
+              {browserChat ? 'Recorded proofs' : isHosted
                 ? 'Verified Replay'
                 : modelReady
                   ? 'Online · ' + (modelBuild || 'local')
@@ -264,17 +264,17 @@ export const SessionSidebar = memo(function SessionSidebar({
           Soroban Channel Escrow
         </div>
         <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-          {isHosted
+          {browserChat ? 'Stellar testnet examples. Live chat does not sign or spend XLM.' : isHosted
             ? 'Real verified Stellar Testnet proofs. Run locally for live signing.'
             : 'Batch ACKs verified before signing. Fees settle separately.'}
         </p>
 
-        <div className="flex items-baseline gap-1.5 mt-2.5 mb-3 tf-num">
+        {browserChat ? <div className="mb-3" /> : <div className="flex items-baseline gap-1.5 mt-2.5 mb-3 tf-num">
           <span className="text-lg font-semibold text-white">{deposit || '1.000'}</span>
           <span className="text-[11px] font-mono text-zinc-400 truncate">
             {unit || 'test XLM'} · {price || '0.001'}/tok
           </span>
-        </div>
+        </div>}
 
         <Link
           href="/#verify"
@@ -282,7 +282,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         >
           Verify Proofs Offline
         </Link>
-      </div>}
+      </div>
     </aside>
   )
 })

@@ -23,12 +23,14 @@ type Props = {
   status: string
   running: boolean
   hasReceipt: boolean
+  chatStreaming?: boolean
 }
 
 export const PipelineRail = memo(function PipelineRail({
   status,
   running,
   hasReceipt,
+  chatStreaming = false,
 }: Props) {
   const active = stageIndex(status, hasReceipt)
   const isWarning = status === 'Unknown' || status === 'Refund pending' || status === 'Stopped'
@@ -37,7 +39,7 @@ export const PipelineRail = memo(function PipelineRail({
     <div className="grid grid-cols-3 gap-1.5" aria-label="Settlement pipeline">
       {STAGES.map((step, idx) => {
         const done = active > idx || (active === 5 && idx === 5)
-        const current = active === idx && !done
+        const current = chatStreaming ? step.key === 'Generating' : active === idx && !done
         return (
           <div
             key={step.key}

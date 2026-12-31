@@ -48,7 +48,7 @@ export default async function chat(req: NextApiRequest, res: NextApiResponse) {
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: process.env.NVIDIA_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b',
-        messages, stream: true, max_tokens: 512, temperature: 0.4,
+        messages, stream: true, logprobs: true, stream_options: { include_usage: true }, max_tokens: 512, temperature: 0.4,
         chat_template_kwargs: { enable_thinking: false },
       }),
     })
@@ -56,6 +56,7 @@ export default async function chat(req: NextApiRequest, res: NextApiResponse) {
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
     const decoder = new TextDecoder()
     let pending = ''
+    let received = 0
     for await (const chunk of upstream.body as any) {
       pending += decoder.decode(chunk, {stream:true})
       const lines = pending.split('\n')
@@ -66,6 +67,13 @@ export default async function chat(req: NextApiRequest, res: NextApiResponse) {
         if (data === '[DONE]') return void res.end('{"done":true}\n')
         const event = JSON.parse(data)
         if (event.error) throw Error()
+        const records = event.choices?.[0]?.logprobs?.content
+        if (Array.isArray(records)) received += records.length
+        const generated = event.usage?.completion_tokens
+        if (Number.isSafeInteger(generated) && generated >= 0) {
+          res.write(JSON.stringify({ generated }) + '\n')
+        }
+        if (records?.length) res.write(JSON.stringify({ received }) + '\n')
         const text = event.choices?.[0]?.delta?.content
         if (typeof text === 'string' && text) res.write(JSON.stringify({text}) + '\n')
       }
