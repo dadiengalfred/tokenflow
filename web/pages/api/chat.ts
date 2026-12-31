@@ -13,10 +13,14 @@ export default async function chat(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   if (req.method !== 'POST') return void res.status(405).end()
   if (req.headers.host === '127.0.0.1:3064') return void res.status(403).end()
+  const host = String(req.headers.host || '')
+  const validVercelHost =
+    Boolean(process.env.VERCEL) &&
+    /^tokenflow(?:-[a-z0-9-]+)?\.vercel\.app$/.test(host)
   const origin = process.env.VERCEL
-    ? 'https://tokenflow-delta.vercel.app'
+    ? (validVercelHost ? 'https://' + host : 'https://tokenflow-delta.vercel.app')
     : 'http://127.0.0.1:' + req.socket.localPort
-  if ((!process.env.VERCEL && !req.headers.host?.startsWith('127.0.0.1:')) || req.headers.origin !== origin || req.headers['x-tokenflow'] !== 'chat' ||
+  if ((!process.env.VERCEL && !host.startsWith('127.0.0.1:')) || req.headers.origin !== origin || req.headers['x-tokenflow'] !== 'chat' ||
       req.headers['content-type']?.split(';')[0] !== 'application/json')
     return void res.status(403).end()
   const key = process.env.NVIDIA_API_KEY

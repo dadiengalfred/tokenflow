@@ -1,5 +1,4 @@
-import {BrowserChat} from '../components/BrowserChat'
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/router'
 import { DiamondMark } from '../components/DiamondMark'
@@ -10,12 +9,37 @@ import { ReceiptCard } from '../components/ReceiptCard'
 import { SessionSidebar, type HistoryItem } from '../components/SessionSidebar'
 import recorded from '../lib/recorded-data.json'
 import { stoppedReplay } from '../lib/replay'
+import { cloudReply, type Usage } from '../lib/cloudChat'
+import { reply as browserReply, type Turn } from '../lib/browserModel'
 
 const ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null
 const EXPLORER = 'https://stellar.expert/explorer/testnet/'
+const CUSTOM_STORAGE = 'tokenflow.browserChats.v1'
+const FOLLOWUP_STORAGE = 'tokenflow.proofFollowups.v1'
 
-type RecordedRun = (typeof recorded.runs)[keyof typeof recorded.runs]
-const RECORDED_ORDER: Array<keyof typeof recorded.runs> = ['story', 'cut', 'watch']
+type RecordedRunKey = keyof typeof recorded.runs
+type RecordedRun = (typeof recorded.runs)[RecordedRunKey]
+const RECORDED_ORDER: RecordedRunKey[] = ['story', 'cut', 'watch']
+
+type HostedTurn = Turn & {
+  modelLabel?: string
+  budget?: string
+  usage?: Usage
+}
+
+type CustomThread = {
+  id: string
+  turns: HostedTurn[]
+  updated: number
+  cloud?: boolean
+  usage?: Usage
+  budget?: string
+}
+
+type ProofFollowupMap = Record<
+  string,
+  { turns: HostedTurn[]; usage?: Usage; updated: number }
+>
 
 const STARTER_CARDS = [
   {
@@ -85,28 +109,10 @@ function buildRecordedSession(run: RecordedRun) {
   }
 }
 
-const HOSTED_HISTORY: HistoryItem[] = RECORDED_ORDER.map((k, idx) => {
-  const run = recorded.runs[k]
-  return {
-    id: run.id,
-    prompt: run.title,
-    budget: '1.000',
-    status: 'Confirmed',
-    running: false,
-    units: run.acknowledged,
-    generated: run.generated,
-    ack: run.payout,
-    payout: run.payout,
-    refund: run.refund,
-    updated: Date.UTC(2026, 11, 30, 0, 50 - idx * 7),
-    hasReceipt: true,
-  }
-})
-
 const HOSTED_INFO = {
   network: 'Stellar Testnet',
   currency: 'test XLM',
-  model: recorded.runs.story.model,
+  model: 'NVIDIA · nemotron-3-ultra-550b-a55b',
   ready: true,
   build: 'verified-replay',
   deposit: '1.000',
@@ -148,7 +154,8 @@ function sessionSignature(d: any) {
 }
 
 function statusBadgeTone(status: string, hasReceipt: boolean) {
-  if (hasReceipt || status === 'Confirmed' || status === 'Ready') return 'badge-ok'
+  if (hasReceipt || status === 'Confirmed' || status === 'Ready' || status === 'Live chat')
+    return 'badge-ok'
   if (status === 'Unknown' || status === 'Refund pending' || status === 'Stopped')
     return 'badge-warn'
   if (status.includes('stopped')) return 'badge-danger'
@@ -156,6 +163,7 @@ function statusBadgeTone(status: string, hasReceipt: boolean) {
 }
 
 type ProviderChoice = 'auto' | 'nvidia' | 'qwen'
+type HostedModelChoice = 'cloud' | 'local'
 
 type ModelOption = {
   id: 'nvidia' | 'qwen'
@@ -179,10 +187,40 @@ const DEFAULT_MODELS: ModelOption[] = [
   },
 ]
 
+const HOSTED_MODELS: Array<{
+  id: HostedModelChoice
+  label: string
+  shortLabel: string
+  subtitle: string
+}> = [
+  {
+    id: 'cloud',
+    label: 'NVIDIA · nemotron-3-ultra-550b-a55b',
+    shortLabel: 'Nemotron 3 Ultra · NVIDIA',
+    subtitle: 'Primary · Live cloud streaming + token usage',
+  },
+  {
+    id: 'local',
+    label: 'Qwen2.5-0.5B-Instruct (On device)',
+    shortLabel: 'Qwen2.5 · On device',
+    subtitle: 'Private · In-browser WebAssembly (491 MB)',
+  },
+]
+
+function isValidTurnArray(val: unknown): val is HostedTurn[] {
+  return (
+    Array.isArray(val) &&
+    val.every(
+      (m: any) =>
+        m &&
+        ['user', 'assistant'].includes(m.role) &&
+        typeof m.content === 'string',
+    )
+  )
+}
+
 export default function DashboardPage() {
   const router = useRouter()
-  const [blankChat,setBlankChat] = useState(false)
-  const [showProof,setShowProof] = useState(false)
   const [envMode, setEnvMode] = useState<'detecting' | 'local' | 'hosted'>('detecting')
   const [s, setSession] = useState<any>({})
   const [info, setInfo] = useState<any>(undefined)
@@ -190,13 +228,26 @@ export default function DashboardPage() {
   const [prompt, setPrompt] = useState('')
   const [budget, setBudget] = useState('1.000')
   const [busy, setBusy] = useState(false)
-  const [selectedRunKey, setSelectedRunKey] = useState<keyof typeof recorded.runs>('story')
+  const [selectedRunKey, setSelectedRunKey] = useState<RecordedRunKey>('story')
   const [selectedProvider, setSelectedProvider] = useState<ProviderChoice>('auto')
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const modelMenuRef = useRef<HTMLDivElement>(null)
+  const threadBottomRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
 
+  // Hosted continuous multi-turn state (unified inside the main TokenFlow workspace)
+  const [hostedModel, setHostedModel] = useState<HostedModelChoice>('cloud')
+  const [activeCustomId, setActiveCustomId] = useState<string>('')
+  const [customThreads, setCustomThreads] = useState<CustomThread[]>([])
+  const [proofFollowups, setProofFollowups] = useState<ProofFollowupMap>({})
+  const [chatStatus, setChatStatus] = useState('')
+  const [pendingTurns, setPendingTurns] = useState<HostedTurn[] | null>(null)
+  const [liveUsage, setLiveUsage] = useState<Usage>({})
+  const chatAbortRef = useRef<AbortController | null>(null)
+
+  // Local mode refs & display-approval handshake
   const stopping = useRef('')
-  const [seen, setSeen] = useState<{id:string;ticket:string;units:number}|null>(null)
+  const [seen, setSeen] = useState<{ id: string; ticket: string; units: number } | null>(null)
   const posting = useRef(false)
   const sequence = useRef(0)
   const initialized = useRef(false)
@@ -212,7 +263,58 @@ export default function DashboardPage() {
     replayTimers.current = []
   }, [])
 
-  // Detect local supervised API vs hosted Vercel replay mode
+  // Load saved hosted custom chats & proof follow-up turns
+  useEffect(() => {
+    try {
+      const savedCustom = JSON.parse(localStorage.getItem(CUSTOM_STORAGE) || '[]')
+      if (
+        Array.isArray(savedCustom) &&
+        savedCustom.every(
+          (t: any) =>
+            typeof t?.id === 'string' &&
+            isValidTurnArray(t.turns) &&
+            t.turns.length > 0,
+        )
+      ) {
+        setCustomThreads(savedCustom)
+      }
+    } catch {}
+    try {
+      const savedFollowups = JSON.parse(localStorage.getItem(FOLLOWUP_STORAGE) || '{}')
+      if (savedFollowups && typeof savedFollowups === 'object') {
+        const clean: ProofFollowupMap = {}
+        for (const [k, v] of Object.entries(savedFollowups as Record<string, any>)) {
+          if (v && isValidTurnArray(v.turns) && v.turns.length > 0) {
+            clean[k] = {
+              turns: v.turns,
+              usage: v.usage,
+              updated: typeof v.updated === 'number' ? v.updated : Date.now(),
+            }
+          }
+        }
+        setProofFollowups(clean)
+      }
+    } catch {}
+    return () => {
+      chatAbortRef.current?.abort()
+    }
+  }, [])
+
+  const persistCustomThreads = useCallback((next: CustomThread[]) => {
+    setCustomThreads(next)
+    try {
+      localStorage.setItem(CUSTOM_STORAGE, JSON.stringify(next))
+    } catch {}
+  }, [])
+
+  const persistProofFollowups = useCallback((next: ProofFollowupMap) => {
+    setProofFollowups(next)
+    try {
+      localStorage.setItem(FOLLOWUP_STORAGE, JSON.stringify(next))
+    } catch {}
+  }, [])
+
+  // Detect local supervised API vs hosted Vercel workspace
   useEffect(() => {
     let active = true
     ;(async () => {
@@ -240,62 +342,76 @@ export default function DashboardPage() {
       setInfo(HOSTED_INFO)
       setEnvMode('hosted')
       const qRun = typeof router.query.run === 'string' ? router.query.run : ''
-      if (qRun === 'story' || qRun === 'cut' || qRun === 'watch') {
-        setShowProof(true)
-        setSelectedRunKey(qRun)
-        const initial = buildRecordedSession(recorded.runs[qRun])
-        setSession({ ...initial, history: HOSTED_HISTORY })
-        setPrompt('')
-        setBudget('1.000')
-      } else {
-        setSession({ status: 'Ready', history: HOSTED_HISTORY })
-        setPrompt('')
-        setBudget('1.000')
-      }
+      const initialKey: RecordedRunKey =
+        qRun === 'cut' || qRun === 'watch' || qRun === 'story' ? qRun : 'story'
+      setSelectedRunKey(initialKey)
+      setActiveCustomId('')
+      setSession(buildRecordedSession(recorded.runs[initialKey]))
+      setPrompt('')
+      setBudget('1.000')
     })()
     return () => {
       active = false
     }
   }, [router.query.run])
 
-  // The acknowledged count is a client delivery decision. Signed and
-  // Accepted remain independently reported by the signer and merchant.
+  // Local mode browser display-approval handshake
   const pending = s.offer
-  const activeOffer = envMode==='local' && s.running && !s.cancel && !s.settling &&
-    pending && s.n===pending.units && s.n>s.units && !s.displayedAck
-  const rendered = pending && seen?.ticket===pending.ticket && seen?.id===s.id
+  const activeOffer =
+    envMode === 'local' &&
+    s.running &&
+    !s.cancel &&
+    !s.settling &&
+    pending &&
+    s.n === pending.units &&
+    s.n > s.units &&
+    !s.displayedAck
+  const rendered = pending && seen?.ticket === pending.ticket && seen?.id === s.id
   const acknowledged = s.displayedAck ?? (rendered ? seen?.units : s.units)
-  useEffect(()=>{
-    if(!activeOffer || rendered || stopping.current===s.id)return
-    // Give the new response a paint and a chance to be cancelled before ACK.
-    const timer=setInterval(()=>{
-      if(!document.hidden && stopping.current!==s.id)
-        setSeen({id:s.id,ticket:pending.ticket,units:pending.units})
-    },450)
-    return ()=>clearInterval(timer)
-  },[activeOffer,rendered,pending?.ticket,s.id])
 
-  useEffect(()=>{
-    if(!activeOffer || !rendered || !seen)return
-    // Only release a signature after React has committed the ACK counter.
-    let disposed=false,frame=0,timer:ReturnType<typeof setTimeout>
-    const send=async()=>{
-      if(disposed || stopping.current===seen.id)return
-      if(!document.hidden){
-        try{
-          const response=await fetch('/api/session',{
-            method:'POST',headers:{'content-type':'application/json','x-tokenflow':'local'},
-            body:JSON.stringify({action:'ack',sessionId:seen.id,ticket:seen.ticket,units:seen.units}),
-            signal:AbortSignal.timeout(2500)
+  useEffect(() => {
+    if (!activeOffer || rendered || stopping.current === s.id) return
+    const timer = setInterval(() => {
+      if (!document.hidden && stopping.current !== s.id)
+        setSeen({ id: s.id, ticket: pending.ticket, units: pending.units })
+    }, 450)
+    return () => clearInterval(timer)
+  }, [activeOffer, rendered, pending?.ticket, s.id])
+
+  useEffect(() => {
+    if (!activeOffer || !rendered || !seen) return
+    let disposed = false
+    let frame = 0
+    let timer: ReturnType<typeof setTimeout>
+    const send = async () => {
+      if (disposed || stopping.current === seen.id) return
+      if (!document.hidden) {
+        try {
+          const response = await fetch('/api/session', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-tokenflow': 'local' },
+            body: JSON.stringify({
+              action: 'ack',
+              sessionId: seen.id,
+              ticket: seen.ticket,
+              units: seen.units,
+            }),
+            signal: AbortSignal.timeout(2500),
           })
-          if(response.ok || response.status===409)return
-        }catch{}
+          if (response.ok || response.status === 409) return
+        } catch {}
       }
-      if(!disposed)timer=setTimeout(send,300)
+      if (!disposed) timer = setTimeout(send, 300)
     }
-    frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(send)})
-    return ()=>{disposed=true;cancelAnimationFrame(frame);clearTimeout(timer)}
-  },[activeOffer,rendered,seen])
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(send)
+    })
+    return () => {
+      disposed = true
+      cancelAnimationFrame(frame)
+      clearTimeout(timer)
+    }
+  }, [activeOffer, rendered, seen])
 
   // Local mode API polling
   const fetchInfo = useCallback(async () => {
@@ -329,7 +445,7 @@ export default function DashboardPage() {
         budget?: string
         sessionId?: string
         preferredProvider?: ProviderChoice
-        delivery?: {ticket:string;units:number}
+        delivery?: { ticket: string; units: number }
       },
     ) => {
       if (posting.current) return
@@ -461,15 +577,15 @@ export default function DashboardPage() {
     }
   }, [modelMenuOpen])
 
-  // Hosted interactive replay engine (plays back real verified testnet batches)
+  // Hosted interactive replay engine (plays back verified Stellar Testnet batches for Turn 1)
   const startHostedReplay = useCallback(
-    (runKey: keyof typeof recorded.runs) => {
+    (runKey: RecordedRunKey) => {
+      if (chatAbortRef.current) return
       clearReplayTimers()
       replayCancelRef.current = false
       const run = recorded.runs[runKey]
       setSelectedRunKey(runKey)
-      setPrompt('')
-      setBudget('1.000')
+      setActiveCustomId('')
       setError('')
 
       const steps: Array<{ delay: number; fn: () => void }> = []
@@ -498,7 +614,6 @@ export default function DashboardPage() {
         channel: null,
         channelUrl: null,
         receipt: null,
-        history: HOSTED_HISTORY,
       })
 
       push(420, () =>
@@ -607,7 +722,7 @@ export default function DashboardPage() {
 
       push(600, () => {
         if (replayCancelRef.current) return
-        setSession({ ...buildRecordedSession(run), history: HOSTED_HISTORY })
+        setSession(buildRecordedSession(run))
       })
 
       for (const step of steps) {
@@ -624,25 +739,298 @@ export default function DashboardPage() {
   }, [clearReplayTimers])
 
   const isHosted = envMode === 'hosted'
+  const chatBusy = Boolean(chatStatus)
+  const activeCustomThread = useMemo(
+    () => (activeCustomId ? customThreads.find((t) => t.id === activeCustomId) ?? null : null),
+    [activeCustomId, customThreads],
+  )
+  const isProofView = isHosted && !activeCustomId && Boolean(s.id)
+  const activeProofRun = isProofView
+    ? RECORDED_ORDER.map((k) => recorded.runs[k]).find((r) => r.id === s.id) ??
+      recorded.runs[selectedRunKey]
+    : null
+  const activeProofFollowups =
+    isProofView && s.id ? proofFollowups[s.id]?.turns ?? [] : []
+  const activeProofUsage =
+    isProofView && s.id ? proofFollowups[s.id]?.usage : undefined
+
+  // Scroll smoothly when follow-up or custom turns stream in
+  useEffect(() => {
+    if (!isHosted) return
+    if (pendingTurns || activeCustomThread || activeProofFollowups.length > 0) {
+      threadBottomRef.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [isHosted, pendingTurns, activeCustomThread?.turns.length, activeProofFollowups.length])
+
+  // Hosted continuous multi-turn send (works seamlessly on BOTH proof sessions AND new/custom chats!)
+  const sendHostedMessage = useCallback(async () => {
+    if (chatAbortRef.current || s.running) return
+    const request = prompt.trim()
+    if (!request) return
+    if (request.includes('<|')) {
+      setError('Remove the reserved model delimiter <| from your message.')
+      return
+    }
+
+    const useCloud =
+      activeCustomThread ? activeCustomThread.cloud !== false : hostedModel === 'cloud'
+    const label = useCloud
+      ? 'Nemotron 3 Ultra · NVIDIA'
+      : 'Qwen2.5-0.5B · On device'
+
+    const controller = new AbortController()
+    chatAbortRef.current = controller
+    setPrompt('')
+    setError('')
+    setLiveUsage({})
+    setChatStatus('Thinking…')
+
+    let totals: Usage = {}
+    let output = ''
+
+    if (isProofView && activeProofRun) {
+      // Append continuously underneath Turn 1 of the verified Stellar Testnet proof!
+      const proofId = activeProofRun.id
+      const baseText = activeProofRun.batches.map((b) => b.text).join('')
+      const priorFollowups = proofFollowups[proofId]?.turns ?? []
+      const nextFollowups: HostedTurn[] = [
+        ...priorFollowups,
+        { role: 'user', content: request, budget },
+      ]
+      const contextTurns: Turn[] = [
+        { role: 'user', content: activeProofRun.prompt },
+        { role: 'assistant', content: baseText },
+        ...nextFollowups.map(({ role, content }) => ({ role, content })),
+      ]
+      const buildSnapshot = (): HostedTurn[] => [
+        ...nextFollowups,
+        { role: 'assistant', content: output, modelLabel: label },
+      ]
+      setPendingTurns(nextFollowups)
+
+      try {
+        const onPiece = (piece: string) => {
+          output += piece
+          setChatStatus('Streaming…')
+          setPendingTurns(buildSnapshot())
+        }
+        if (useCloud) {
+          await cloudReply(contextTurns, controller.signal, onPiece, (u) => {
+            totals = { ...totals, ...u }
+            setLiveUsage(totals)
+          })
+        } else {
+          await browserReply(contextTurns, controller.signal, setChatStatus, onPiece)
+        }
+        if (!output && !controller.signal.aborted) throw Error('empty')
+      } catch (e) {
+        if (!controller.signal.aborted) {
+          const reason = e instanceof Error ? e.message : ''
+          setError(
+            reason === 'length'
+              ? 'Message too long. Try a shorter prompt.'
+              : useCloud
+                ? reason === '429'
+                  ? 'NVIDIA rate limit reached. Try again in a moment.'
+                  : reason === '503'
+                    ? 'NVIDIA API key is not configured on this deployment. Switch to Qwen2.5 On device in the top menu.'
+                    : 'Nemotron could not finish. Retry or switch to Qwen2.5 On device.'
+                : reason === 'hash'
+                  ? 'Model integrity check failed. Retry to download again.'
+                  : 'On-device Qwen2.5 could not finish. Retry or switch to Nemotron 3 Ultra.',
+          )
+        }
+      } finally {
+        if (output) {
+          const finalFollowups: HostedTurn[] = [
+            ...nextFollowups,
+            { role: 'assistant', content: output, modelLabel: label, usage: totals },
+          ]
+          persistProofFollowups({
+            ...proofFollowups,
+            [proofId]: { turns: finalFollowups, usage: totals, updated: Date.now() },
+          })
+        } else {
+          setPrompt(request)
+        }
+        chatAbortRef.current = null
+        setPendingTurns(null)
+        setChatStatus('')
+        requestAnimationFrame(() => textareaRef.current?.focus())
+      }
+      return
+    }
+
+    // New chat or continuing an existing custom continuous chat
+    const threadId = activeCustomThread?.id || crypto.randomUUID()
+    const priorTurns = activeCustomThread?.turns ?? []
+    const nextTurns: HostedTurn[] = [
+      ...priorTurns,
+      { role: 'user', content: request, budget },
+    ]
+    const contextTurns: Turn[] = nextTurns.map(({ role, content }) => ({
+      role,
+      content,
+    }))
+    const buildSnapshot = (): HostedTurn[] => [
+      ...nextTurns,
+      { role: 'assistant', content: output, modelLabel: label },
+    ]
+
+    setActiveCustomId(threadId)
+    setSession({ status: 'Live chat' })
+    setPendingTurns(nextTurns)
+
+    try {
+      const onPiece = (piece: string) => {
+        output += piece
+        setChatStatus('Streaming…')
+        setPendingTurns(buildSnapshot())
+      }
+      if (useCloud) {
+        await cloudReply(contextTurns, controller.signal, onPiece, (u) => {
+          totals = { ...totals, ...u }
+          setLiveUsage(totals)
+        })
+      } else {
+        await browserReply(contextTurns, controller.signal, setChatStatus, onPiece)
+      }
+      if (!output && !controller.signal.aborted) throw Error('empty')
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        const reason = e instanceof Error ? e.message : ''
+        setError(
+          reason === 'length'
+            ? 'Message too long. Try a shorter prompt.'
+            : useCloud
+              ? reason === '429'
+                ? 'NVIDIA rate limit reached. Try again in a moment.'
+                : reason === '503'
+                  ? 'NVIDIA API key is not configured on this deployment. Switch to Qwen2.5 On device in the top menu.'
+                  : 'Nemotron could not finish. Retry or switch to Qwen2.5 On device.'
+              : reason === 'hash'
+                ? 'Model integrity check failed. Retry to download again.'
+                : 'On-device Qwen2.5 could not finish. Retry or switch to Nemotron 3 Ultra.',
+        )
+      }
+    } finally {
+      if (output) {
+        const finalTurns: HostedTurn[] = [
+          ...nextTurns,
+          { role: 'assistant', content: output, modelLabel: label, usage: totals },
+        ]
+        const nextThread: CustomThread = {
+          id: threadId,
+          cloud: useCloud,
+          usage: totals,
+          budget,
+          turns: finalTurns,
+          updated: Date.now(),
+        }
+        persistCustomThreads(
+          [nextThread, ...customThreads.filter((t) => t.id !== threadId)].slice(0, 30),
+        )
+      } else {
+        if (!activeCustomThread) setActiveCustomId('')
+        setPrompt(request)
+      }
+      chatAbortRef.current = null
+      setPendingTurns(null)
+      setChatStatus('')
+      requestAnimationFrame(() => textareaRef.current?.focus())
+    }
+  }, [
+    s.running,
+    prompt,
+    budget,
+    activeCustomThread,
+    hostedModel,
+    isProofView,
+    activeProofRun,
+    proofFollowups,
+    customThreads,
+    persistProofFollowups,
+    persistCustomThreads,
+  ])
+
+  // Unified YOUR CHATS list: 3 verified Stellar Testnet proofs + any custom continuous chats
+  const hostedHistory = useMemo<HistoryItem[]>(() => {
+    const proofItems: HistoryItem[] = RECORDED_ORDER.map((k, idx) => {
+      const run = recorded.runs[k]
+      const extra = proofFollowups[run.id]?.turns?.length ?? 0
+      return {
+        id: run.id,
+        prompt: run.title,
+        budget: '1.000',
+        status: 'Confirmed',
+        running: false,
+        units: run.acknowledged,
+        generated: run.generated,
+        ack: run.payout,
+        payout: run.payout,
+        refund: run.refund,
+        updated: Date.UTC(2026, 11, 30, 0, 50 - idx * 7),
+        hasReceipt: true,
+        turnCount: 2 + extra,
+      }
+    })
+    const customItems: HistoryItem[] = customThreads.map((t) => ({
+      id: t.id,
+      prompt: t.turns[0]?.content || 'Live chat',
+      budget: t.budget || '1.000',
+      status: 'Saved',
+      running: false,
+      units: 0,
+      generated: t.usage?.generated ?? 0,
+      ack: '0.000',
+      payout: null,
+      refund: null,
+      updated: t.updated,
+      hasReceipt: false,
+      turnCount: t.turns.length,
+    }))
+    return [...proofItems, ...customItems]
+  }, [proofFollowups, customThreads])
+
   const replayStopped = isHosted && !s.running && s.status === 'Stopped'
   const locked = isHosted
-    ? Boolean(s.running)
+    ? Boolean(s.running || chatBusy)
     : Boolean(s.running || (s.id && !s.receipt))
   const promptSize = ENCODER ? ENCODER.encode(prompt).length : prompt.length
-  const maxBytes = info?.promptBytes ?? 512
+  const maxBytes = isHosted ? 3000 : (info?.promptBytes ?? 512)
   const valid = isHosted
-    ? true
+    ? Boolean(prompt.trim()) && promptSize <= maxBytes
     : Boolean(info?.ready) && Boolean(prompt.trim()) && promptSize <= maxBytes
-  const unit = info?.currency
-  const status = s.status || (envMode === 'detecting' ? 'Connecting' : 'Ready')
-  const badgeTone = statusBadgeTone(status, Boolean(s.receipt))
+  const unit = info?.currency || 'test XLM'
+
+  const status = isHosted
+    ? chatBusy
+      ? chatStatus
+      : s.running
+        ? s.status
+        : activeCustomId
+          ? 'Live chat'
+          : s.status || 'Ready'
+    : s.status || (envMode === 'detecting' ? 'Connecting' : 'Ready')
+
+  const badgeTone = statusBadgeTone(status, Boolean(s.receipt) && !activeCustomId)
   const history: HistoryItem[] = isHosted
-    ? HOSTED_HISTORY
+    ? hostedHistory
     : Array.isArray(s.history)
       ? s.history
       : []
 
-  const hasConversation = Boolean(s.id)
+  const activeSidebarId = isHosted ? (activeCustomId || s.id) : s.id
+  const customMessages: HostedTurn[] = activeCustomId
+    ? (pendingTurns ?? activeCustomThread?.turns ?? [])
+    : []
+  const proofFollowupMessages: HostedTurn[] = isProofView
+    ? (pendingTurns ?? activeProofFollowups)
+    : []
+  const hasConversation = isHosted
+    ? Boolean(activeCustomId || s.id)
+    : Boolean(s.id)
+
   const modelList: ModelOption[] =
     Array.isArray(info?.models) && info.models.length > 0
       ? info.models
@@ -651,80 +1039,117 @@ export default function DashboardPage() {
     selectedProvider === 'auto'
       ? null
       : modelList.find((m) => m.id === selectedProvider) ?? null
+  const activeHostedModelMeta =
+    HOSTED_MODELS.find(
+      (m) =>
+        m.id ===
+        (activeCustomThread ? (activeCustomThread.cloud === false ? 'local' : 'cloud') : hostedModel),
+    ) ?? HOSTED_MODELS[0]
+
   const selectorLabel = isHosted
-    ? recorded.runs[selectedRunKey].model
+    ? activeHostedModelMeta.shortLabel
     : selectedProvider === 'auto'
       ? `Auto · ${info?.model || 'NVIDIA · nemotron-3-ultra-550b-a55b'}`
       : selectedModelMeta?.label || info?.model || 'NVIDIA · nemotron-3-ultra-550b-a55b'
+
   const modelDisplay = isHosted
-    ? recorded.runs[selectedRunKey].model
+    ? activeProofRun?.model || activeHostedModelMeta.shortLabel
     : s.model || selectedModelMeta?.label || info?.model || 'NVIDIA · nemotron-3-ultra-550b-a55b'
 
   const handleAction = () => {
     if (isHosted) {
-      if (s.running) stopHostedReplay()
-      else startHostedReplay(selectedRunKey)
+      if (chatBusy) {
+        chatAbortRef.current?.abort()
+        setChatStatus('Stopping…')
+        return
+      }
+      if (s.running) {
+        stopHostedReplay()
+        return
+      }
+      void sendHostedMessage()
       return
     }
     const action = s.running ? 'stop' : locked ? 'resume' : 'start'
-    if(action==='stop')stopping.current=s.id
-    callLocal(action, { prompt, budget, preferredProvider: selectedProvider,sessionId:s.id,delivery:action==='stop'&&rendered&&seen?{ticket:seen.ticket,units:seen.units}:undefined })
+    if (action === 'stop') stopping.current = s.id
+    callLocal(action, {
+      prompt,
+      budget,
+      preferredProvider: selectedProvider,
+      sessionId: s.id,
+      delivery:
+        action === 'stop' && rendered && seen
+          ? { ticket: seen.ticket, units: seen.units }
+          : undefined,
+    })
   }
 
   const handleNewChat = useCallback(() => {
     if (isHosted) {
-      setBlankChat(true)
-      setShowProof(false)
-      if(router.query.run)void router.replace('/dashboard',undefined,{shallow:true})
+      if (chatAbortRef.current) return
       clearReplayTimers()
       replayCancelRef.current = true
-      setSession({ status: 'Ready', history: HOSTED_HISTORY })
+      setActiveCustomId('')
+      setSession({ status: 'Ready' })
       setPrompt('')
       setBudget('1.000')
+      setError('')
+      if (router.query.run) {
+        void router.replace('/dashboard', undefined, { shallow: true })
+      }
+      requestAnimationFrame(() => textareaRef.current?.focus())
       return
     }
     callLocal('new')
-  }, [isHosted, clearReplayTimers, callLocal,router])
+  }, [isHosted, clearReplayTimers, callLocal, router])
 
   const handleSelectSession = useCallback(
     (sessionId: string) => {
       if (isHosted) {
+        if (chatAbortRef.current) return
         clearReplayTimers()
         replayCancelRef.current = true
+        setError('')
         const matchKey = RECORDED_ORDER.find((k) => recorded.runs[k].id === sessionId)
-        if (!matchKey) return
-        setSelectedRunKey(matchKey)
-        const next = buildRecordedSession(recorded.runs[matchKey])
-        setSession({ ...next, history: HOSTED_HISTORY })
-        setPrompt('')
-        setBudget('1.000')
+        if (matchKey) {
+          setSelectedRunKey(matchKey)
+          setActiveCustomId('')
+          setSession(buildRecordedSession(recorded.runs[matchKey]))
+          setPrompt('')
+          setBudget('1.000')
+          return
+        }
+        const custom = customThreads.find((t) => t.id === sessionId)
+        if (custom) {
+          setActiveCustomId(custom.id)
+          setSession({ status: 'Live chat' })
+          setPrompt('')
+          setBudget(custom.budget || '1.000')
+        }
         return
       }
       callLocal('select', { sessionId })
     },
-    [isHosted, clearReplayTimers, callLocal],
+    [isHosted, clearReplayTimers, customThreads, callLocal],
   )
 
   const handleStarterCard = (card: (typeof STARTER_CARDS)[number]) => {
     if (locked || busy) return
-    if (isHosted) {
-      startHostedReplay(card.key)
-    } else {
-      setPrompt(card.prompt)
-    }
+    setPrompt(card.prompt)
+    requestAnimationFrame(() => textareaRef.current?.focus())
   }
 
   const actionDisabled = isHosted
-    ? false
+    ? !(chatBusy || s.running) && !valid
     : busy ||
       !s.status ||
       (!locked && !valid) ||
       Boolean(s.running && (s.cancel || s.settling))
 
   const actionLabel = isHosted
-    ? s.running
+    ? chatBusy || s.running
       ? 'Stop'
-      : 'Replay'
+      : 'Send'
     : busy
       ? 'Checking…'
       : s.running
@@ -737,7 +1162,55 @@ export default function DashboardPage() {
           ? 'Reconcile'
           : 'Fund & send'
 
-  if(isHosted && !showProof) return <BrowserChat blank={blankChat} proofs={HOSTED_HISTORY} openProof={id=>{handleSelectSession(id);setShowProof(true)}}/>
+  // Right-rail telemetry calculations (100% truthful to Stellar proof vs live NVIDIA turns)
+  const activeCustomUsage = activeCustomId
+    ? chatBusy
+      ? liveUsage
+      : activeCustomThread?.usage
+    : undefined
+  const activeLiveUsage = isProofView
+    ? chatBusy
+      ? liveUsage
+      : activeProofUsage
+    : activeCustomUsage
+
+  const rightGenerated = isHosted
+    ? isProofView
+      ? chatBusy
+        ? (liveUsage.generated ?? liveUsage.received ?? s.generated)
+        : s.generated
+      : activeCustomId
+        ? (activeCustomUsage?.generated ?? activeCustomUsage?.received ?? null)
+        : 0
+    : s.generated
+
+  const rightReceived = isHosted
+    ? isProofView
+      ? chatBusy
+        ? (liveUsage.received ?? s.n)
+        : s.n
+      : activeCustomId
+        ? (activeCustomUsage?.received ?? null)
+        : 0
+    : s.n
+
+  const rightAcknowledged = isHosted
+    ? isProofView
+      ? s.units
+      : null
+    : acknowledged
+
+  const rightUnacknowledged = isHosted
+    ? isProofView
+      ? s.unacknowledged
+      : null
+    : envMode === 'local' && acknowledged != null
+      ? s.n - acknowledged
+      : s.unacknowledged
+
+  const rightSigned = isHosted ? (isProofView ? s.signed : null) : s.signed
+  const rightAccepted = isHosted ? (isProofView ? s.ack : null) : s.ack
+
   const composerBox = (
     <div className="tf-composer p-3.5 sm:p-4 w-full">
       <div className="flex items-start gap-2.5">
@@ -745,19 +1218,32 @@ export default function DashboardPage() {
           ✦
         </span>
         <textarea
+          ref={textareaRef}
           className="w-full bg-transparent text-[14px] leading-6 text-white placeholder:text-zinc-500 focus:outline-none resize-none min-h-[48px] max-h-[150px]"
           rows={2}
           disabled={locked || busy}
-          maxLength={info?.promptBytes}
+          maxLength={maxBytes}
           value={prompt}
           placeholder={
             isHosted
-              ? 'Recorded proof · Choose New Chat to start chatting'
+              ? isProofView
+                ? `Continue this chat with ${activeHostedModelMeta.shortLabel}… (Enter to send)`
+                : `Ask ${activeHostedModelMeta.shortLabel} anything… (Enter to send)`
               : 'Ask me anything… (billed in verified batches of up to 25 tokens)'
           }
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !actionDisabled) {
+            if (isHosted) {
+              if (
+                e.key === 'Enter' &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                !actionDisabled
+              ) {
+                e.preventDefault()
+                handleAction()
+              }
+            } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !actionDisabled) {
               e.preventDefault()
               handleAction()
             }
@@ -765,7 +1251,7 @@ export default function DashboardPage() {
         />
       </div>
 
-      {/* Bottom Controls inside Composer */}
+      {/* Bottom Controls inside Composer — ALWAYS shows Cap + Batches! */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 mt-2 border-t border-white/[0.06]">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           {/* Spend cap pill (sole <input> on page for browser.mjs compatibility) */}
@@ -774,7 +1260,7 @@ export default function DashboardPage() {
             <input
               className="w-[50px] bg-transparent text-white font-mono text-xs tf-num focus:outline-none text-right"
               inputMode="decimal"
-              disabled={locked || busy || isHosted}
+              disabled={locked || busy}
               value={budget}
               onChange={(e) => setBudget(e.target.value)}
               aria-label="Spend cap in test XLM"
@@ -783,30 +1269,28 @@ export default function DashboardPage() {
           </label>
 
           <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-zinc-400 whitespace-nowrap">
-            {info ? `Batches ${info.firstBatch}→${info.maxBatch}` : 'Batch ACK'}
+            {info ? `Batches ${info.firstBatch}→${info.maxBatch}` : 'Batches 6→25'}
           </span>
 
-          {!isHosted ? (
-            <span
-              className={
-                'text-[11px] font-mono tf-num whitespace-nowrap ' +
-                (promptSize > maxBytes ? 'text-red-400' : 'text-zinc-500')
-              }
-            >
-              {promptSize}/{maxBytes} B
-            </span>
-          ) : null}
+          <span
+            className={
+              'text-[11px] font-mono tf-num whitespace-nowrap ' +
+              (promptSize > maxBytes ? 'text-red-400' : 'text-zinc-500')
+            }
+          >
+            {promptSize}/{maxBytes} B
+          </span>
         </div>
 
         {/* Sole <button> on page for browser.mjs compatibility */}
         <button
           type="button"
-          className={`tf-send-btn${s.running ? ' stop' : ''}`}
+          className={`tf-send-btn${s.running || chatBusy ? ' stop' : ''}`}
           disabled={actionDisabled}
           onClick={handleAction}
         >
           <span>{actionLabel}</span>
-          {s.running ? (
+          {s.running || chatBusy ? (
             <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
               <rect x="2" y="2" width="8" height="8" rx="1.5" />
             </svg>
@@ -828,10 +1312,10 @@ export default function DashboardPage() {
 
   return (
     <div className="tf-shell min-h-[100dvh] lg:h-[100dvh] flex flex-col lg:flex-row lg:overflow-hidden">
-      {/* LEFT PANE: Navigation & Chat History Sidebar */}
+      {/* LEFT PANE: Unified Navigation, Verified Proofs + Live Chat History, and Escrow Card */}
       <SessionSidebar
         history={history}
-        activeId={s.id}
+        activeId={activeSidebarId}
         locked={locked}
         busy={busy}
         isHosted={isHosted}
@@ -844,32 +1328,36 @@ export default function DashboardPage() {
         onSelect={handleSelectSession}
       />
 
-      {/* CENTER PANE: Monochrome Chat Workspace */}
+      {/* CENTER PANE: Unified Monochrome Continuous Chat Workspace */}
       <div className="flex-1 min-w-0 p-2 sm:p-2.5 lg:h-full flex">
         <div className="tf-canvas rounded-[20px] w-full flex flex-col min-h-[600px] lg:min-h-0 lg:h-full overflow-hidden">
           {/* Canvas Top Bar */}
           <header className="flex items-center justify-between gap-3 px-4 sm:px-5 h-13 py-2.5 border-b border-white/[0.06] flex-none relative z-20">
             <div className="flex items-center gap-2 min-w-0">
-              {/* Interactive 3-Model Switcher Pill (local) / Display Pill (hosted) */}
+              {/* Interactive Model Switcher Pill (works in BOTH hosted and local mode!) */}
               <div ref={modelMenuRef} className="relative min-w-0">
                 <div
                   role="button"
-                  tabIndex={isHosted || locked ? -1 : 0}
+                  tabIndex={locked ? -1 : 0}
                   aria-haspopup="listbox"
                   aria-expanded={modelMenuOpen}
                   title={selectorLabel}
                   onClick={() => {
-                    if (!isHosted && !locked) setModelMenuOpen((v) => !v)
+                    if (!locked && !activeCustomThread) setModelMenuOpen((v) => !v)
                   }}
                   onKeyDown={(e) => {
-                    if ((e.key === 'Enter' || e.key === ' ') && !isHosted && !locked) {
+                    if (
+                      (e.key === 'Enter' || e.key === ' ') &&
+                      !locked &&
+                      !activeCustomThread
+                    ) {
                       e.preventDefault()
                       setModelMenuOpen((v) => !v)
                     }
                   }}
                   className={
                     'inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.05] border border-white/[0.11] text-xs text-zinc-200 min-w-0 max-w-[240px] sm:max-w-[320px] select-none transition-colors ' +
-                    (!isHosted && !locked
+                    (!locked && !activeCustomThread
                       ? 'hover:bg-white/[0.1] hover:border-white/[0.22] cursor-pointer'
                       : 'opacity-90')
                   }
@@ -881,7 +1369,7 @@ export default function DashboardPage() {
                     }
                   />
                   <span className="truncate font-mono text-[11px]">{selectorLabel}</span>
-                  {!isHosted ? (
+                  {!activeCustomThread ? (
                     <svg
                       width="11"
                       height="11"
@@ -904,89 +1392,131 @@ export default function DashboardPage() {
                   ) : null}
                 </div>
 
-                {modelMenuOpen && !isHosted ? (
+                {modelMenuOpen ? (
                   <div
                     role="listbox"
                     aria-label="Select inference model"
                     className="absolute left-0 mt-2 w-[300px] rounded-2xl bg-[#0c0e13] border border-white/[0.14] shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 z-40"
                   >
                     <div className="px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
-                      Inference Model
+                      {isHosted ? 'Live Chat Model' : 'Inference Model'}
                     </div>
 
-                    {/* Auto Failover Option */}
-                    <div
-                      role="option"
-                      aria-selected={selectedProvider === 'auto'}
-                      onClick={() => {
-                        setSelectedProvider('auto')
-                        setModelMenuOpen(false)
-                      }}
-                      className={
-                        'px-2.5 py-2 rounded-xl cursor-pointer transition-colors flex items-start justify-between gap-2 ' +
-                        (selectedProvider === 'auto'
-                          ? 'bg-white/[0.1] text-white'
-                          : 'text-zinc-300 hover:bg-white/[0.05]')
-                      }
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium flex items-center gap-1.5">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                          <span>Auto (Recommended)</span>
-                        </div>
-                        <div className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
-                          NVIDIA → Qwen2.5
-                        </div>
-                      </div>
-                      {selectedProvider === 'auto' ? (
-                        <span className="text-xs text-white font-mono">✓</span>
-                      ) : null}
-                    </div>
-
-                    <div className="my-1 border-t border-white/[0.06]" />
-
-                    {modelList.map((m) => {
-                      const active = selectedProvider === m.id
-                      return (
+                    {isHosted ? (
+                      HOSTED_MODELS.map((m) => {
+                        const active = hostedModel === m.id
+                        return (
+                          <div
+                            key={m.id}
+                            role="option"
+                            aria-selected={active}
+                            onClick={() => {
+                              setHostedModel(m.id)
+                              setModelMenuOpen(false)
+                            }}
+                            className={
+                              'px-2.5 py-2 rounded-xl cursor-pointer transition-colors flex items-start justify-between gap-2 ' +
+                              (active
+                                ? 'bg-white/[0.1] text-white'
+                                : 'text-zinc-300 hover:bg-white/[0.05]')
+                            }
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium flex items-center gap-1.5 min-w-0">
+                                <span className="w-1.5 h-1.5 rounded-full flex-none bg-emerald-400" />
+                                <span className="truncate font-mono text-[11.5px]">
+                                  {m.shortLabel}
+                                </span>
+                              </div>
+                              <div className="text-[10.5px] text-zinc-500 mt-0.5 pl-3 truncate">
+                                {m.subtitle}
+                              </div>
+                            </div>
+                            {active ? (
+                              <span className="text-xs text-white font-mono flex-none">✓</span>
+                            ) : null}
+                          </div>
+                        )
+                      })
+                    ) : (
+                      <>
+                        {/* Auto Failover Option (Local Mode) */}
                         <div
-                          key={m.id}
                           role="option"
-                          aria-selected={active}
-                          aria-disabled={!m.available}
+                          aria-selected={selectedProvider === 'auto'}
                           onClick={() => {
-                            if (!m.available) return
-                            setSelectedProvider(m.id)
+                            setSelectedProvider('auto')
                             setModelMenuOpen(false)
                           }}
                           className={
-                            'px-2.5 py-2 rounded-xl transition-colors flex items-start justify-between gap-2 ' +
-                            (!m.available
-                              ? 'opacity-45 cursor-not-allowed text-zinc-500'
-                              : active
-                                ? 'bg-white/[0.1] text-white cursor-pointer'
-                                : 'text-zinc-300 hover:bg-white/[0.05] cursor-pointer')
+                            'px-2.5 py-2 rounded-xl cursor-pointer transition-colors flex items-start justify-between gap-2 ' +
+                            (selectedProvider === 'auto'
+                              ? 'bg-white/[0.1] text-white'
+                              : 'text-zinc-300 hover:bg-white/[0.05]')
                           }
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-medium flex items-center gap-1.5 min-w-0">
-                              <span
-                                className={
-                                  'w-1.5 h-1.5 rounded-full flex-none ' +
-                                  (m.available ? 'bg-emerald-400' : 'bg-zinc-600')
-                                }
-                              />
-                              <span className="truncate font-mono text-[11.5px]">{m.label}</span>
+                            <div className="text-xs font-medium flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                              <span>Auto (Recommended)</span>
                             </div>
-                            <div className="text-[10.5px] text-zinc-500 mt-0.5 pl-3 truncate">
-                              {m.available ? m.subtitle : 'Unavailable'}
+                            <div className="text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
+                              NVIDIA → Qwen2.5
                             </div>
                           </div>
-                          {active ? (
-                            <span className="text-xs text-white font-mono flex-none">✓</span>
+                          {selectedProvider === 'auto' ? (
+                            <span className="text-xs text-white font-mono">✓</span>
                           ) : null}
                         </div>
-                      )
-                    })}
+
+                        <div className="my-1 border-t border-white/[0.06]" />
+
+                        {modelList.map((m) => {
+                          const active = selectedProvider === m.id
+                          return (
+                            <div
+                              key={m.id}
+                              role="option"
+                              aria-selected={active}
+                              aria-disabled={!m.available}
+                              onClick={() => {
+                                if (!m.available) return
+                                setSelectedProvider(m.id)
+                                setModelMenuOpen(false)
+                              }}
+                              className={
+                                'px-2.5 py-2 rounded-xl transition-colors flex items-start justify-between gap-2 ' +
+                                (!m.available
+                                  ? 'opacity-45 cursor-not-allowed text-zinc-500'
+                                  : active
+                                    ? 'bg-white/[0.1] text-white cursor-pointer'
+                                    : 'text-zinc-300 hover:bg-white/[0.05] cursor-pointer')
+                              }
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    className={
+                                      'w-1.5 h-1.5 rounded-full flex-none ' +
+                                      (m.available ? 'bg-emerald-400' : 'bg-zinc-600')
+                                    }
+                                  />
+                                  <span className="truncate font-mono text-[11.5px]">
+                                    {m.label}
+                                  </span>
+                                </div>
+                                <div className="text-[10.5px] text-zinc-500 mt-0.5 pl-3 truncate">
+                                  {m.available ? m.subtitle : 'Unavailable'}
+                                </div>
+                              </div>
+                              {active ? (
+                                <span className="text-xs text-white font-mono flex-none">✓</span>
+                              ) : null}
+                            </div>
+                          )
+                        })}
+                      </>
+                    )}
                   </div>
                 ) : null}
               </div>
@@ -1012,33 +1542,78 @@ export default function DashboardPage() {
               >
                 Verify
               </Link>
+              {isHosted && activeCustomThread && !locked ? (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (confirm('Delete this conversation from this browser?')) {
+                      persistCustomThreads(
+                        customThreads.filter((t) => t.id !== activeCustomThread.id),
+                      )
+                      handleNewChat()
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      if (confirm('Delete this conversation from this browser?')) {
+                        persistCustomThreads(
+                          customThreads.filter((t) => t.id !== activeCustomThread.id),
+                        )
+                        handleNewChat()
+                      }
+                    }
+                  }}
+                  className="chip whitespace-nowrap cursor-pointer"
+                >
+                  Delete chat
+                </span>
+              ) : null}
             </div>
           </header>
 
-          {/* Hosted Mode Transparency Strip */}
+          {/* Hosted Mode Context Strip */}
           {isHosted ? (
             <div className="px-4 sm:px-5 py-2 bg-white/[0.03] border-b border-white/[0.07] flex items-center justify-between gap-3 text-[11px] text-zinc-400 flex-none">
-              <span className="truncate" title="Replaying verified Stellar Testnet proofs. Run locally on 127.0.0.1:3064 for live custom prompts.">
+              <span className="truncate">
                 <strong className="font-mono uppercase tracking-wider text-zinc-200 mr-2">
-                  Hosted Replay
+                  {isProofView ? 'Verified Proof + Live Chat' : 'Live Hosted Chat'}
                 </strong>
-                Verified Stellar Testnet proofs. Run locally on 127.0.0.1:3064 for live signing.
+                {isProofView
+                  ? 'Turn 1 is a verified Stellar Testnet proof. Type below to continue chatting via NVIDIA.'
+                  : 'Continuous live chat via NVIDIA. Run locally on 127.0.0.1:3064 for live Soroban signing.'}
               </span>
-              <button onClick={()=>{handleNewChat();setBlankChat(false)}} className="font-mono text-zinc-200 hover:text-white whitespace-nowrap">Back to chat →</button>
+              {isProofView && !locked ? (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => startHostedReplay(selectedRunKey)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      startHostedReplay(selectedRunKey)
+                    }
+                  }}
+                  className="font-mono text-emerald-300 hover:text-emerald-200 whitespace-nowrap cursor-pointer"
+                >
+                  ↻ Replay proof
+                </span>
+              ) : null}
             </div>
           ) : null}
 
-          {/* Center Main Content: Welcome State OR Pure Chat Thread */}
+          {/* Center Main Content: Welcome State OR Continuous Multi-Turn Chat Thread */}
           {!hasConversation ? (
             <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-8 flex flex-col items-center justify-center">
               <div className="w-full max-w-[680px] flex flex-col items-center">
-                {/* Monochrome Glass Diamond Emblem (exact match to Landing Page!) */}
+                {/* Monochrome Glass Diamond Emblem */}
                 <div className="tf-emblem-hero w-15 h-15 sm:w-16 sm:h-16 rounded-2xl grid place-items-center text-white mb-5">
                   <DiamondMark className="w-8 h-8" />
                 </div>
 
                 <div className="font-mono text-[10.5px] uppercase tracking-[0.22em] text-zinc-400 mb-2">
-                  {isHosted ? 'VERIFIED TESTNET REPLAY' : 'STELLAR SOROBAN CHANNEL'}
+                  {isHosted ? 'STELLAR SOROBAN · LIVE CHAT' : 'STELLAR SOROBAN CHANNEL'}
                 </div>
                 <h1 className="text-2xl sm:text-[32px] font-semibold tracking-[-0.035em] text-white text-center mb-6">
                   Pay for the output you accept
@@ -1095,79 +1670,193 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="flex-1 min-h-0 flex flex-col">
-              {/* ChatGPT / Codex style thread: User bubble on Right, clean open System response on Left */}
+              {/* Continuous Chat Thread: User bubbles on Right, clean open System prose on Left */}
               <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
                 <div className="w-full space-y-6">
-                  {/* User's own prompt — RIGHT aligned bubble */}
-                  <div className="flex justify-end">
-                    <div className="max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.09] border border-white/[0.14] text-[14.5px] text-white leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
-                      <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
-                        <span className="truncate">YOU · RUN {s.id.slice(0, 8)}</span>
-                        <span className="whitespace-nowrap">CAP {s.budget} {unit}</span>
-                      </div>
-                      <p className="whitespace-pre-wrap break-words">{s.prompt}</p>
-                    </div>
-                  </div>
-
-                  {/* System / AI Response — LEFT aligned, open full-width prose */}
-                  <div className="w-full">
-                    <div className="flex items-center justify-between gap-3 mb-2.5">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white flex-none">
-                          <DiamondMark className="w-3.5 h-3.5" />
-                        </span>
-                        <span
-                          title={modelDisplay}
-                          className="font-mono text-xs text-zinc-400 truncate"
-                        >
-                          {modelDisplay}
-                        </span>
-                        {s.running ? (
-                          <span className="font-mono text-[11px] text-zinc-500 whitespace-nowrap">
-                            · {isHosted ? 'replaying stream…' : status + '…'}
-                          </span>
-                        ) : null}
+                  {/* Turn 1 (Recorded Stellar Testnet proof OR Local supervised session) */}
+                  {!activeCustomId && s.id ? (
+                    <>
+                      <div className="flex justify-end">
+                        <div className="max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.09] border border-white/[0.14] text-[14.5px] text-white leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                          <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
+                            <span className="truncate">YOU · RUN {s.id.slice(0, 8)}</span>
+                            <span className="whitespace-nowrap">
+                              CAP {s.budget} {unit}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-wrap break-words">{s.prompt}</p>
+                        </div>
                       </div>
 
-                      {!s.running && (s.receipt || replayStopped) ? (
-                        <span
-                          role="button"
-                          tabIndex={busy ? -1 : 0}
-                          className="chip whitespace-nowrap"
-                          onClick={() => {
-                            if (!busy) handleNewChat()
-                          }}
-                          onKeyDown={(e) => {
-                            if ((e.key === 'Enter' || e.key === ' ') && !busy) {
-                              e.preventDefault()
-                              handleNewChat()
-                            }
-                          }}
-                        >
-                          + New chat
-                        </span>
-                      ) : null}
-                    </div>
+                      <div className="w-full">
+                        <div className="flex items-center justify-between gap-3 mb-2.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white flex-none">
+                              <DiamondMark className="w-3.5 h-3.5" />
+                            </span>
+                            <span
+                              title={modelDisplay}
+                              className="font-mono text-xs text-zinc-400 truncate"
+                            >
+                              {modelDisplay}
+                            </span>
+                            {s.running ? (
+                              <span className="font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                                · {isHosted ? 'replaying stream…' : status + '…'}
+                              </span>
+                            ) : null}
+                          </div>
 
-                    <div className="w-full pl-0 sm:pl-8 text-[15px] leading-[1.8] whitespace-pre-wrap break-words text-zinc-100 min-h-[200px]">
-                      {s.text ? (
-                        <>
-                          {s.text}
-                          {s.running && !s.settling ? (
-                            <span className="tf-cursor" aria-hidden="true" />
-                          ) : null}
-                        </>
-                      ) : (
-                        <span className="text-zinc-500 font-mono text-sm">
-                          {s.running
-                            ? status === 'Generating'
-                              ? 'Generating the first batch…'
-                              : status + '…'
-                            : 'No output received.'}
-                        </span>
+                          <div className="flex items-center gap-2 flex-none">
+                            {isHosted && proofFollowupMessages.length > 0 && !locked ? (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                className="chip whitespace-nowrap cursor-pointer"
+                                onClick={() => {
+                                  const next = { ...proofFollowups }
+                                  delete next[s.id]
+                                  persistProofFollowups(next)
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault()
+                                    const next = { ...proofFollowups }
+                                    delete next[s.id]
+                                    persistProofFollowups(next)
+                                  }
+                                }}
+                              >
+                                Clear follow-ups
+                              </span>
+                            ) : null}
+
+                            {!locked && (s.receipt || replayStopped) ? (
+                              <span
+                                role="button"
+                                tabIndex={busy ? -1 : 0}
+                                className="chip whitespace-nowrap cursor-pointer"
+                                onClick={() => {
+                                  if (!busy) handleNewChat()
+                                }}
+                                onKeyDown={(e) => {
+                                  if ((e.key === 'Enter' || e.key === ' ') && !busy) {
+                                    e.preventDefault()
+                                    handleNewChat()
+                                  }
+                                }}
+                              >
+                                + New chat
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div className="w-full pl-0 sm:pl-8 text-[15px] leading-[1.8] whitespace-pre-wrap break-words text-zinc-100">
+                          {s.text ? (
+                            <>
+                              {s.text}
+                              {s.running && !s.settling ? (
+                                <span className="tf-cursor" aria-hidden="true" />
+                              ) : null}
+                            </>
+                          ) : (
+                            <span className="text-zinc-500 font-mono text-sm">
+                              {s.running
+                                ? status === 'Generating'
+                                  ? 'Generating the first batch…'
+                                  : status + '…'
+                                : 'No output received.'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Continuous Follow-Up Turns right underneath Turn 1! */}
+                      {proofFollowupMessages.map((m, idx) =>
+                        m.role === 'user' ? (
+                          <div key={`pf-${idx}`} className="flex justify-end">
+                            <div className="max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.09] border border-white/[0.14] text-[14.5px] text-white leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                              <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
+                                <span>YOU · FOLLOW-UP</span>
+                                {m.budget ? (
+                                  <span className="whitespace-nowrap">
+                                    CAP {m.budget} {unit}
+                                  </span>
+                                ) : null}
+                              </div>
+                              <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div key={`pf-${idx}`} className="w-full">
+                            <div className="flex items-center gap-2 mb-2.5">
+                              <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white flex-none">
+                                <DiamondMark className="w-3.5 h-3.5" />
+                              </span>
+                              <span className="font-mono text-xs text-zinc-400 truncate">
+                                {m.modelLabel || activeHostedModelMeta.shortLabel}
+                              </span>
+                              {chatBusy && idx === proofFollowupMessages.length - 1 ? (
+                                <span className="font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                                  · {chatStatus}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="w-full pl-0 sm:pl-8 text-[15px] leading-[1.8] whitespace-pre-wrap break-words text-zinc-100">
+                              {m.content}
+                              {chatBusy && idx === proofFollowupMessages.length - 1 ? (
+                                <span className="tf-cursor" aria-hidden="true" />
+                              ) : null}
+                            </div>
+                          </div>
+                        ),
                       )}
-                    </div>
-                  </div>
+                    </>
+                  ) : null}
+
+                  {/* Custom Continuous Chat Thread (started via + New Chat) */}
+                  {activeCustomId
+                    ? customMessages.map((m, idx) =>
+                        m.role === 'user' ? (
+                          <div key={`cm-${idx}`} className="flex justify-end">
+                            <div className="max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.09] border border-white/[0.14] text-[14.5px] text-white leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                              <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
+                                <span>YOU</span>
+                                <span className="whitespace-nowrap">
+                                  CAP {m.budget || budget} {unit}
+                                </span>
+                              </div>
+                              <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                            </div>
+                          </div>
+                        ) : (
+                          <div key={`cm-${idx}`} className="w-full">
+                            <div className="flex items-center gap-2 mb-2.5">
+                              <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white flex-none">
+                                <DiamondMark className="w-3.5 h-3.5" />
+                              </span>
+                              <span className="font-mono text-xs text-zinc-400 truncate">
+                                {m.modelLabel || activeHostedModelMeta.shortLabel}
+                              </span>
+                              {chatBusy && idx === customMessages.length - 1 ? (
+                                <span className="font-mono text-[11px] text-zinc-500 whitespace-nowrap">
+                                  · {chatStatus}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="w-full pl-0 sm:pl-8 text-[15px] leading-[1.8] whitespace-pre-wrap break-words text-zinc-100">
+                              {m.content}
+                              {chatBusy && idx === customMessages.length - 1 ? (
+                                <span className="tf-cursor" aria-hidden="true" />
+                              ) : null}
+                            </div>
+                          </div>
+                        ),
+                      )
+                    : null}
+
+                  <div ref={threadBottomRef} />
                 </div>
               </div>
 
@@ -1190,7 +1879,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* RIGHT PANE: Live Token Generation, Settlement Statement & Channel Inspector (Codex-style side panel) */}
+      {/* RIGHT PANE: Live Token Generation, Settlement Statement & Channel Inspector */}
       <aside
         className="tf-inspector w-full lg:w-[324px] xl:w-[344px] flex-none flex flex-col px-4 py-4 lg:h-full overflow-y-auto"
         aria-label="Live metering, verification and channel settlement"
@@ -1216,34 +1905,44 @@ export default function DashboardPage() {
               Channel State
             </div>
             <PipelineRail
-              status={status}
-              running={Boolean(s.running)}
-              hasReceipt={Boolean(s.receipt)}
+              status={activeCustomId ? 'Ready' : status}
+              running={Boolean(s.running || chatBusy)}
+              hasReceipt={Boolean(s.receipt) && !activeCustomId}
+              chatStreaming={chatBusy}
             />
           </div>
 
-          {/* 2. Live 6-Cell Token & Payment Telemetry (updates in real time beside chat!) */}
+          {/* 2. Live 6-Cell Token & Payment Telemetry */}
           <div>
             <div className="text-[10px] font-mono uppercase tracking-[0.15em] text-zinc-500 mb-2">
               Token Accounting
             </div>
             <TelemetryGrid
-              generated={s.generated}
-              received={s.n}
-              acknowledged={acknowledged}
-              unacknowledged={envMode==='local' && acknowledged!=null ? s.n-acknowledged : s.unacknowledged}
-              signed={s.signed}
-              accepted={s.ack}
+              generated={rightGenerated}
+              received={rightReceived}
+              acknowledged={rightAcknowledged}
+              unacknowledged={rightUnacknowledged}
+              signed={rightSigned}
+              accepted={rightAccepted}
               unit={unit}
             />
+            {isHosted && isProofView && (chatBusy || activeLiveUsage?.generated != null || activeLiveUsage?.received != null) ? (
+              <p className="mt-2 text-[11px] font-mono text-zinc-400 leading-relaxed">
+                Latest live follow-up: {activeLiveUsage?.generated ?? activeLiveUsage?.received ?? 0} tok via NVIDIA · no extra XLM spent.
+              </p>
+            ) : isHosted && !isProofView ? (
+              <p className="mt-2 text-[11px] text-zinc-400 leading-relaxed">
+                Live NVIDIA tokens shown above. Hosted chat does not sign or spend XLM.
+              </p>
+            ) : null}
           </div>
 
           {/* 3. Escrow Utilization Bar */}
           <EscrowMeter
             deposit={info?.deposit}
-            budget={s.budget || budget}
-            signed={s.signed}
-            accepted={s.ack}
+            budget={isProofView ? s.budget || budget : budget}
+            signed={isProofView ? s.signed : '0.000'}
+            accepted={isProofView ? s.ack : '0.000'}
             unit={unit}
           />
 
@@ -1253,13 +1952,13 @@ export default function DashboardPage() {
               Verification &amp; Channel
             </div>
             <ReceiptCard
-              receipt={s.receipt}
+              receipt={activeCustomId ? null : s.receipt}
               replayStopped={replayStopped}
-              sessionId={s.id}
+              sessionId={activeCustomId ? undefined : s.id}
               status={status}
               unit={unit}
-              channel={s.channel}
-              channelUrl={s.channelUrl}
+              channel={activeCustomId ? undefined : s.channel}
+              channelUrl={activeCustomId ? undefined : s.channelUrl}
             />
           </div>
         </div>

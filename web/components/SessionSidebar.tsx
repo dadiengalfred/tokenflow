@@ -216,12 +216,32 @@ export const SessionSidebar = memo(function SessionSidebar({
                     </span>
                   </div>
                   <div className="flex items-center justify-between pl-3.5 mt-0.5 font-mono text-[10.5px] text-zinc-500 tf-num">
-                    {browserChat ? <span>{item.turnCount} messages</span> : <><span className={item.hasReceipt ? 'text-zinc-300' : ''}>
-                      {item.payout ?? item.ack} XLM
-                    </span>
-                    <span>
-                      {item.units}/{item.generated} tok
-                    </span></>}
+                    {item.hasReceipt ? (
+                      <>
+                        <span className="text-zinc-300">
+                          {item.payout ?? item.ack} XLM
+                        </span>
+                        <span>
+                          {item.turnCount && item.turnCount > 2
+                            ? `${item.units}/${item.generated} tok · +${item.turnCount - 2}`
+                            : `${item.units}/${item.generated} tok`}
+                        </span>
+                      </>
+                    ) : typeof item.turnCount === 'number' ? (
+                      <>
+                        <span className="text-zinc-400">Live chat</span>
+                        <span>{item.turnCount} msgs</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className={item.hasReceipt ? 'text-zinc-300' : ''}>
+                          {item.payout ?? item.ack} XLM
+                        </span>
+                        <span>
+                          {item.units}/{item.generated} tok
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
               )
@@ -269,12 +289,12 @@ export const SessionSidebar = memo(function SessionSidebar({
             : 'Batch ACKs verified before signing. Fees settle separately.'}
         </p>
 
-        {browserChat ? <div className="mb-3" /> : <div className="flex items-baseline gap-1.5 mt-2.5 mb-3 tf-num">
+        <div className="flex items-baseline gap-1.5 mt-2.5 mb-3 tf-num">
           <span className="text-lg font-semibold text-white">{deposit || '1.000'}</span>
           <span className="text-[11px] font-mono text-zinc-400 truncate">
             {unit || 'test XLM'} · {price || '0.001'}/tok
           </span>
-        </div>}
+        </div>
 
         <Link
           href="/#verify"
