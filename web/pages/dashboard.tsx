@@ -6,6 +6,7 @@ import { PipelineRail } from '../components/PipelineRail'
 import { EscrowMeter } from '../components/EscrowMeter'
 import { TelemetryGrid } from '../components/TelemetryGrid'
 import { ReceiptCard } from '../components/ReceiptCard'
+import { ChannelLogCard, type ChannelLogEntry } from '../components/ChannelLogCard'
 import { SessionSidebar, type HistoryItem } from '../components/SessionSidebar'
 import recorded from '../lib/recorded-data.json'
 import { stoppedReplay } from '../lib/replay'
@@ -107,6 +108,14 @@ function xlmFromStroops(stroops: string | number | bigint) {
     .padStart(7, '0')
     .replace(/0{1,4}$/, '')
   return `${whole}.${frac}`
+}
+
+function xlmToStroops(xlm: string | null | undefined): bigint {
+  if (!xlm) return 0n
+  const clean = xlm.trim()
+  if (!/^\d+(?:\.\d+)?$/.test(clean)) return 0n
+  const [whole, frac = ''] = clean.split('.')
+  return BigInt(whole) * 10_000_000n + BigInt((frac + '0000000').slice(0, 7))
 }
 
 function buildRecordedSession(run: RecordedRun) {
@@ -1175,47 +1184,168 @@ export default function DashboardPage() {
     persistCustomThreads,
   ])
 
-  // Unified YOUR CHATS list: 3 verified Stellar Testnet proofs + any custom continuous chats
+  // Unified YOUR CHATS list: 3 verified Stellar Testnet proofs + any custom continuous chats (with accumulated totals!)
   const hostedHistory = useMemo<HistoryItem[]>(() => {
     const proofItems: HistoryItem[] = RECORDED_ORDER.map((k, idx) => {
       const run = recorded.runs[k]
-      const extra = proofFollowups[run.id]?.turns?.length ?? 0
+      const extraTurns = proofFollowups[run.id]?.turns ?? []
+      let paid = xlmToStroops(run.payout)
+      let refund = xlmToStroops(run.refund)
+      let units = run.acknowledged
+      let generated = run.generated
+      for (const t of extraTurns) {
+        if (t.role === 'assistant' && t.settlement) {
+          paid += xlmToStroops(t.settlement.receipt?.payout ?? t.settlement.accepted)
+          if (t.settlement.receipt?.refund) refund += xlmToStroops(t.settlement.receipt.refund)
+          units += t.settlement.acknowledged
+          generated += t.settlement.generated
+        }
+      }
+      const totalPayout = xlmFromStroops(paid)
       return {
         id: run.id,
         prompt: run.title,
         budget: '1.000',
         status: 'Confirmed',
         running: false,
-        units: run.acknowledged,
-        generated: run.generated,
-        ack: run.payout,
-        payout: run.payout,
-        refund: run.refund,
+        units,
+        generated,
+        ack: totalPayout,
+        payout: totalPayout,
+        refund: xlmFromStroops(refund),
         updated: Date.UTC(2026, 11, 30, 0, 50 - idx * 7),
         hasReceipt: true,
-        turnCount: 2 + extra,
+        turnCount: 2 + extraTurns.length,
       }
     })
     const customItems: HistoryItem[] = customThreads.map((t) => {
-      const settled = latestSettledTurn(t.turns)
+      let paid = 0n
+      let refund = 0n
+      let units = 0
+      let generated = 0
+      let anyReceipt = false
+      let lastBudget = t.budget || '1.000'
+      let lastStatus = 'Saved'
+      for (const turn of t.turns) {
+        if (turn.role === 'assistant' && turn.settlement) {
+          paid += xlmToStroops(turn.settlement.receipt?.payout ?? turn.settlement.accepted)
+          if (turn.settlement.receipt?.refund) {
+            refund += xlmToStroops(turn.settlement.receipt.refund)
+            anyReceipt = true
+          }
+          units += turn.settlement.acknowledged
+          generated += turn.settlement.generated
+          lastBudget = turn.settlement.budget || lastBudget
+          lastStatus = turn.settlement.status || lastStatus
+        }
+      }
+      const totalPayout = xlmFromStroops(paid)
       return {
         id: t.id,
         prompt: t.turns[0]?.content || 'Live chat',
-        budget: settled?.budget || t.budget || '1.000',
-        status: settled?.status || 'Saved',
+        budget: lastBudget,
+        status: lastStatus,
         running: false,
-        units: settled?.acknowledged ?? 0,
-        generated: settled?.generated ?? t.usage?.generated ?? 0,
-        ack: settled?.accepted ?? '0.000',
-        payout: settled?.receipt?.payout ?? null,
-        refund: settled?.receipt?.refund ?? null,
+        units,
+        generated: generated || (t.usage?.generated ?? 0),
+        ack: totalPayout,
+        payout: anyReceipt ? totalPayout : null,
+        refund: anyReceipt ? xlmFromStroops(refund) : null,
         updated: t.updated,
-        hasReceipt: Boolean(settled?.receipt),
+        hasReceipt: anyReceipt,
         turnCount: t.turns.length,
       }
     })
     return [...proofItems, ...customItems]
   }, [proofFollowups, customThreads])
+
+  // Full per-turn Soroban channel transaction log for the currently open chat thread
+  const threadChannelLog = useMemo<ChannelLogEntry[]>(() => {
+    if (!isHosted) return []
+    const entries: ChannelLogEntry[] = []
+
+    const pushSettlement = (
+      turnNumber: number,
+      promptText: string,
+      st: TurnSettlement,
+    ) => {
+      const txs = st.receipt?.tx ?? []
+      const lastTx = txs.length > 0 ? txs[txs.length - 1] : null
+      entries.push({
+        id: st.id,
+        turnNumber,
+        prompt: promptText,
+        status: st.status,
+        generated: st.generated,
+        received: st.received,
+        acknowledged: st.acknowledged,
+        unacknowledged: st.unacknowledged,
+        payout: st.receipt?.payout ?? st.accepted ?? '0.000',
+        refund: st.receipt?.refund ?? null,
+        fees: st.receipt?.fees ?? null,
+        channel: st.channel,
+        channelUrl: st.channelUrl,
+        closeLedger: lastTx?.ledger ?? null,
+        closeTxUrl: lastTx?.url ?? null,
+        confirmed: Boolean(st.receipt),
+      })
+    }
+
+    if (isProofView && s.id) {
+      const txs = s.receipt?.tx ?? []
+      const lastTx = txs.length > 0 ? txs[txs.length - 1] : null
+      entries.push({
+        id: s.id,
+        turnNumber: 1,
+        prompt: s.prompt || activeProofRun?.title || 'Verified proof',
+        status: s.status || 'Confirmed',
+        generated: s.generated ?? 0,
+        received: s.n ?? 0,
+        acknowledged: s.units ?? 0,
+        unacknowledged: s.unacknowledged ?? 0,
+        payout: s.receipt?.payout ?? s.ack ?? '0.000',
+        refund: s.receipt?.refund ?? null,
+        fees: s.receipt?.fees ?? null,
+        channel: s.channel ?? null,
+        channelUrl: s.channelUrl ?? null,
+        closeLedger: lastTx?.ledger ?? null,
+        closeTxUrl: lastTx?.url ?? null,
+        confirmed: Boolean(s.receipt),
+      })
+
+      const turns = pendingTurns ?? activeProofFollowups
+      for (let i = 0; i < turns.length; i++) {
+        const turn = turns[i]
+        if (turn.role !== 'assistant') continue
+        const userPrompt = turns[i - 1]?.role === 'user' ? turns[i - 1].content : 'Follow-up'
+        const isLive = Boolean(liveTurn && pendingTurns && i === turns.length - 1)
+        const st = isLive ? liveTurn! : turn.settlement
+        if (st) pushSettlement(Math.floor(i / 2) + 2, userPrompt, st)
+      }
+    } else if (activeCustomId) {
+      const turns = pendingTurns ?? activeCustomThread?.turns ?? []
+      for (let i = 0; i < turns.length; i++) {
+        const turn = turns[i]
+        if (turn.role !== 'assistant') continue
+        const userPrompt = turns[i - 1]?.role === 'user' ? turns[i - 1].content : 'Chat turn'
+        const isLive = Boolean(liveTurn && pendingTurns && i === turns.length - 1)
+        const st = isLive ? liveTurn! : turn.settlement
+        if (st) pushSettlement(Math.floor(i / 2) + 1, userPrompt, st)
+      }
+    }
+
+    return entries
+  }, [
+    isHosted,
+    isProofView,
+    s,
+    activeProofRun,
+    pendingTurns,
+    activeProofFollowups,
+    liveTurn,
+    activeCustomId,
+    activeCustomThread,
+  ])
 
   const replayStopped = isHosted && !s.running && s.status === 'Stopped'
   const locked = isHosted
@@ -2382,6 +2512,16 @@ export default function DashboardPage() {
               channelUrl={rightChannelUrl}
             />
           </div>
+
+          {/* 5. Accumulated Thread Totals & Per-Turn Transaction Log */}
+          {isHosted && threadChannelLog.length > 0 ? (
+            <ChannelLogCard
+              entries={threadChannelLog}
+              activeId={activeHostedSettlement?.id}
+              unit={unit}
+              onSelect={setInspectedTurnId}
+            />
+          ) : null}
         </div>
       </aside>
     </div>
