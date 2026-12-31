@@ -258,7 +258,7 @@ export const SessionSidebar = memo(function SessionSidebar({
           </span>
           <span
             role="status"
-            title={browserChat ? 'Recorded proofs' : isHosted ? 'Verified Replay' : modelBuild || 'Model offline'}
+            title={browserChat ? 'Recorded proofs' : isHosted ? 'Live Testnet' : modelBuild || 'Model offline'}
             className={
               'inline-flex items-center gap-1.5 font-mono text-[10.5px] min-w-0 ' +
               (modelReady ? 'text-emerald-400' : 'text-amber-400')
@@ -272,7 +272,7 @@ export const SessionSidebar = memo(function SessionSidebar({
             />
             <span className="truncate">
               {browserChat ? 'Recorded proofs' : isHosted
-                ? 'Verified Replay'
+                ? 'Live Testnet'
                 : modelReady
                   ? 'Online · ' + (modelBuild || 'local')
                   : 'Model offline'}
@@ -285,7 +285,7 @@ export const SessionSidebar = memo(function SessionSidebar({
         </div>
         <p className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
           {browserChat ? 'Stellar testnet examples. Live chat does not sign or spend XLM.' : isHosted
-            ? 'Real verified Stellar Testnet proofs. Run locally for live signing.'
+            ? 'Live Soroban channels on Stellar Testnet. Batch ACKs settle on-chain.'
             : 'Batch ACKs verified before signing. Fees settle separately.'}
         </p>
 

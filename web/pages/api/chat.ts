@@ -46,13 +46,18 @@ export default async function chat(req: NextApiRequest, res: NextApiResponse) {
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), 50000)
   res.once('close', () => ctl.abort())
+  const requestedMax = Number(req.body?.maxTokens)
+  const maxTokens =
+    Number.isSafeInteger(requestedMax) && requestedMax >= 1 && requestedMax <= 1000
+      ? requestedMax
+      : 512
   try {
     const upstream = await fetch('https://integrate.api.nvidia.com/v1/chat/completions', {
       method: 'POST', redirect: 'error', signal: ctl.signal,
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: process.env.NVIDIA_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b',
-        messages, stream: true, logprobs: true, stream_options: { include_usage: true }, max_tokens: 512, temperature: 0.4,
+        messages, stream: true, logprobs: true, stream_options: { include_usage: true }, max_tokens: maxTokens, temperature: 0.4,
         chat_template_kwargs: { enable_thinking: false },
       }),
     })

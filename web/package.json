@@ -6,6 +6,7 @@
     "start": "next start"
   },
   "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@wllama/wllama": "4.1.0",

@@ -11,6 +11,12 @@ import recorded from '../lib/recorded-data.json'
 import { stoppedReplay } from '../lib/replay'
 import { cloudReply, type Usage } from '../lib/cloudChat'
 import { reply as browserReply, type Turn } from '../lib/browserModel'
+import {
+  ensureTestnetWallet,
+  openTestnetChannel,
+  signBatchVoucher,
+  closeTestnetChannel,
+} from '../lib/liveChannel'
 
 const ENCODER = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null
 const EXPLORER = 'https://stellar.expert/explorer/testnet/'
@@ -21,10 +27,36 @@ type RecordedRunKey = keyof typeof recorded.runs
 type RecordedRun = (typeof recorded.runs)[RecordedRunKey]
 const RECORDED_ORDER: RecordedRunKey[] = ['story', 'cut', 'watch']
 
+type TurnReceipt = {
+  payout: string
+  refund: string
+  fees: string
+  tx: Array<{ id: string; ledger: number; url: string }>
+}
+
+type TurnSettlement = {
+  id: string
+  status: string
+  budget: string
+  generated: number
+  received: number
+  acknowledged: number
+  unacknowledged: number
+  signed: string
+  accepted: string
+  channel: string | null
+  channelUrl: string | null
+  receipt: TurnReceipt | null
+  running?: boolean
+  settling?: boolean
+  cancel?: boolean
+}
+
 type HostedTurn = Turn & {
   modelLabel?: string
   budget?: string
   usage?: Usage
+  settlement?: TurnSettlement
 }
 
 type CustomThread = {
@@ -45,7 +77,7 @@ const STARTER_CARDS = [
   {
     key: 'story' as const,
     title: 'Lighthouse Story',
-    desc: 'Stream Qwen2.5 poetry and settle 50 acknowledged tokens on interruption.',
+    desc: 'Stream poetry in verified batches and settle acknowledged tokens on Stellar Testnet.',
     prompt:
       'Write a lyrical poem in ten lines about a lighthouse that dreams of sailing past the moon.',
     meta: '0.050 XLM · 50/68 tok',
@@ -53,7 +85,7 @@ const STARTER_CARDS = [
   {
     key: 'cut' as const,
     title: 'Early Interruption',
-    desc: 'Cancel after the first batch ACK and automatically refund 0.975 XLM.',
+    desc: 'Stop mid-stream and automatically refund the unused Soroban escrow balance.',
     prompt:
       'Explain in four crisp sentences how cumulative payment vouchers signed locally settle on Stellar Soroban.',
     meta: '0.025 XLM · 25/50 tok',
@@ -68,7 +100,7 @@ const STARTER_CARDS = [
   },
 ] as const
 
-function xlmFromStroops(stroops: string | number) {
+function xlmFromStroops(stroops: string | number | bigint) {
   const v = BigInt(stroops)
   const whole = v / 10_000_000n
   const frac = String(v % 10_000_000n)
@@ -114,7 +146,7 @@ const HOSTED_INFO = {
   currency: 'test XLM',
   model: 'NVIDIA · nemotron-3-ultra-550b-a55b',
   ready: true,
-  build: 'verified-replay',
+  build: 'live-testnet',
   deposit: '1.000',
   price: '0.001',
   maxBatch: 25,
@@ -154,8 +186,7 @@ function sessionSignature(d: any) {
 }
 
 function statusBadgeTone(status: string, hasReceipt: boolean) {
-  if (hasReceipt || status === 'Confirmed' || status === 'Ready' || status === 'Live chat')
-    return 'badge-ok'
+  if (hasReceipt || status === 'Confirmed' || status === 'Ready') return 'badge-ok'
   if (status === 'Unknown' || status === 'Refund pending' || status === 'Stopped')
     return 'badge-warn'
   if (status.includes('stopped')) return 'badge-danger'
@@ -197,13 +228,13 @@ const HOSTED_MODELS: Array<{
     id: 'cloud',
     label: 'NVIDIA · nemotron-3-ultra-550b-a55b',
     shortLabel: 'Nemotron 3 Ultra · NVIDIA',
-    subtitle: 'Primary · Live cloud streaming + token usage',
+    subtitle: 'Primary · Live cloud streaming + Stellar Testnet',
   },
   {
     id: 'local',
     label: 'Qwen2.5-0.5B-Instruct (On device)',
     shortLabel: 'Qwen2.5 · On device',
-    subtitle: 'Private · In-browser WebAssembly (491 MB)',
+    subtitle: 'Private · In-browser WebAssembly + Stellar Testnet',
   },
 ]
 
@@ -219,28 +250,13 @@ function isValidTurnArray(val: unknown): val is HostedTurn[] {
   )
 }
 
-function sumTurnUsage(
-  turns: HostedTurn[],
-  fallback?: Usage,
-): { generated: number; received: number } {
-  let generated = 0
-  let received = 0
-  let hasTurnUsage = false
-  for (const t of turns) {
-    if (t.role !== 'assistant' || !t.usage) continue
-    hasTurnUsage = true
-    const rec = t.usage.received ?? t.usage.generated ?? 0
-    const gen = t.usage.generated ?? t.usage.received ?? 0
-    received += rec
-    generated += gen
-  }
-  if (!hasTurnUsage && fallback) {
-    return {
-      generated: fallback.generated ?? fallback.received ?? 0,
-      received: fallback.received ?? fallback.generated ?? 0,
+function latestSettledTurn(turns: HostedTurn[]): TurnSettlement | null {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i].role === 'assistant' && turns[i].settlement) {
+      return turns[i].settlement!
     }
   }
-  return { generated, received }
+  return null
 }
 
 export default function DashboardPage() {
@@ -259,14 +275,14 @@ export default function DashboardPage() {
   const threadBottomRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
-  // Hosted continuous multi-turn state (unified inside the main TokenFlow workspace)
+  // Hosted continuous multi-turn + live Stellar Testnet Soroban channel state
   const [hostedModel, setHostedModel] = useState<HostedModelChoice>('cloud')
   const [activeCustomId, setActiveCustomId] = useState<string>('')
   const [customThreads, setCustomThreads] = useState<CustomThread[]>([])
   const [proofFollowups, setProofFollowups] = useState<ProofFollowupMap>({})
-  const [chatStatus, setChatStatus] = useState('')
   const [pendingTurns, setPendingTurns] = useState<HostedTurn[] | null>(null)
-  const [liveUsage, setLiveUsage] = useState<Usage>({})
+  const [liveTurn, setLiveTurn] = useState<TurnSettlement | null>(null)
+  const [inspectedTurnId, setInspectedTurnId] = useState<string | null>(null)
   const chatAbortRef = useRef<AbortController | null>(null)
 
   // Local mode refs & display-approval handshake
@@ -370,6 +386,7 @@ export default function DashboardPage() {
         qRun === 'cut' || qRun === 'watch' || qRun === 'story' ? qRun : 'story'
       setSelectedRunKey(initialKey)
       setActiveCustomId('')
+      setInspectedTurnId(null)
       setSession(buildRecordedSession(recorded.runs[initialKey]))
       setPrompt('')
       setBudget('1.000')
@@ -604,12 +621,13 @@ export default function DashboardPage() {
   // Hosted interactive replay engine (plays back verified Stellar Testnet batches for Turn 1)
   const startHostedReplay = useCallback(
     (runKey: RecordedRunKey) => {
-      if (chatAbortRef.current) return
+      if (chatAbortRef.current || liveTurn) return
       clearReplayTimers()
       replayCancelRef.current = false
       const run = recorded.runs[runKey]
       setSelectedRunKey(runKey)
       setActiveCustomId('')
+      setInspectedTurnId(run.id)
       setError('')
 
       const steps: Array<{ delay: number; fn: () => void }> = []
@@ -753,7 +771,7 @@ export default function DashboardPage() {
         replayTimers.current.push(setTimeout(step.fn, step.delay))
       }
     },
-    [clearReplayTimers],
+    [clearReplayTimers, liveTurn],
   )
 
   const stopHostedReplay = useCallback(() => {
@@ -763,7 +781,7 @@ export default function DashboardPage() {
   }, [clearReplayTimers])
 
   const isHosted = envMode === 'hosted'
-  const chatBusy = Boolean(chatStatus)
+  const chatBusy = Boolean(liveTurn)
   const activeCustomThread = useMemo(
     () => (activeCustomId ? customThreads.find((t) => t.id === activeCustomId) ?? null : null),
     [activeCustomId, customThreads],
@@ -775,8 +793,6 @@ export default function DashboardPage() {
     : null
   const activeProofFollowups =
     isProofView && s.id ? proofFollowups[s.id]?.turns ?? [] : []
-  const activeProofUsage =
-    isProofView && s.id ? proofFollowups[s.id]?.usage : undefined
 
   // Scroll smoothly when follow-up or custom turns stream in
   useEffect(() => {
@@ -786,13 +802,17 @@ export default function DashboardPage() {
     }
   }, [isHosted, pendingTurns, activeCustomThread?.turns.length, activeProofFollowups.length])
 
-  // Hosted continuous multi-turn send (works seamlessly on BOTH proof sessions AND new/custom chats!)
+  // Real live Stellar Testnet Soroban channel per turn (ZERO mock data!)
   const sendHostedMessage = useCallback(async () => {
-    if (chatAbortRef.current || s.running) return
+    if (chatAbortRef.current || s.running || liveTurn) return
     const request = prompt.trim()
     if (!request) return
     if (request.includes('<|')) {
       setError('Remove the reserved model delimiter <| from your message.')
+      return
+    }
+    if (!/^(1(\.0{1,3})?|0\.\d{1,3})$/.test(budget) || Number(budget) <= 0) {
+      setError('Set a valid spend cap between 0.001 and 1.000 test XLM.')
       return
     }
 
@@ -804,187 +824,345 @@ export default function DashboardPage() {
 
     const controller = new AbortController()
     chatAbortRef.current = controller
+    const turnId = crypto.randomUUID()
+    const isCustomTarget = !isProofView || !activeProofRun
+    const customThreadId = isCustomTarget
+      ? activeCustomThread?.id || crypto.randomUUID()
+      : ''
+
     setPrompt('')
     setError('')
-    setLiveUsage({})
-    setChatStatus('Thinking…')
+    setInspectedTurnId(turnId)
 
-    let totals: Usage = {}
-    let output = ''
-
-    if (isProofView && activeProofRun) {
-      // Append continuously underneath Turn 1 of the verified Stellar Testnet proof!
-      const proofId = activeProofRun.id
-      const baseText = activeProofRun.batches.map((b) => b.text).join('')
-      const priorFollowups = proofFollowups[proofId]?.turns ?? []
-      const nextFollowups: HostedTurn[] = [
-        ...priorFollowups,
-        { role: 'user', content: request, budget },
-      ]
-      const contextTurns: Turn[] = [
-        { role: 'user', content: activeProofRun.prompt },
-        { role: 'assistant', content: baseText },
-        ...nextFollowups.map(({ role, content }) => ({ role, content })),
-      ]
-      const buildSnapshot = (): HostedTurn[] => [
-        ...nextFollowups,
-        { role: 'assistant', content: output, modelLabel: label },
-      ]
-      setPendingTurns(nextFollowups)
-
-      let pieceCount = 0
-      try {
-        const onPiece = (piece: string) => {
-          output += piece
-          pieceCount += 1
-          setChatStatus('Streaming…')
-          setPendingTurns(buildSnapshot())
-          if (!useCloud) {
-            totals = { generated: pieceCount, received: pieceCount }
-            setLiveUsage(totals)
-          }
-        }
-        if (useCloud) {
-          await cloudReply(contextTurns, controller.signal, onPiece, (u) => {
-            totals = { ...totals, ...u }
-            setLiveUsage(totals)
-          })
-        } else {
-          await browserReply(contextTurns, controller.signal, setChatStatus, onPiece)
-        }
-        if (!output && !controller.signal.aborted) throw Error('empty')
-      } catch (e) {
-        if (!controller.signal.aborted) {
-          const reason = e instanceof Error ? e.message : ''
-          setError(
-            reason === 'length'
-              ? 'Message too long. Try a shorter prompt.'
-              : useCloud
-                ? reason === '429'
-                  ? 'NVIDIA rate limit reached. Try again in a moment.'
-                  : reason === '503'
-                    ? 'NVIDIA API key is not configured on this deployment. Switch to Qwen2.5 On device in the top menu.'
-                    : 'Nemotron could not finish. Retry or switch to Qwen2.5 On device.'
-                : reason === 'hash'
-                  ? 'Model integrity check failed. Retry to download again.'
-                  : 'On-device Qwen2.5 could not finish. Retry or switch to Nemotron 3 Ultra.',
-          )
-        }
-      } finally {
-        if (output) {
-          const finalUsage: Usage = {
-            generated: totals.generated ?? totals.received ?? pieceCount,
-            received: totals.received ?? totals.generated ?? pieceCount,
-          }
-          const finalFollowups: HostedTurn[] = [
-            ...nextFollowups,
-            { role: 'assistant', content: output, modelLabel: label, usage: finalUsage },
-          ]
-          persistProofFollowups({
-            ...proofFollowups,
-            [proofId]: { turns: finalFollowups, usage: finalUsage, updated: Date.now() },
-          })
-        } else {
-          setPrompt(request)
-        }
-        chatAbortRef.current = null
-        setPendingTurns(null)
-        setChatStatus('')
-        requestAnimationFrame(() => textareaRef.current?.focus())
-      }
-      return
+    const initialTurn: TurnSettlement = {
+      id: turnId,
+      status: 'Funding',
+      budget,
+      generated: 0,
+      received: 0,
+      acknowledged: 0,
+      unacknowledged: 0,
+      signed: '0.000',
+      accepted: '0.000',
+      channel: null,
+      channelUrl: null,
+      receipt: null,
+      running: true,
+      settling: false,
+      cancel: false,
     }
+    setLiveTurn(initialTurn)
 
-    // New chat or continuing an existing custom continuous chat
-    const threadId = activeCustomThread?.id || crypto.randomUUID()
-    const priorTurns = activeCustomThread?.turns ?? []
+    const priorTurns: HostedTurn[] = isCustomTarget
+      ? activeCustomThread?.turns ?? []
+      : proofFollowups[activeProofRun!.id]?.turns ?? []
+
     const nextTurns: HostedTurn[] = [
       ...priorTurns,
       { role: 'user', content: request, budget },
     ]
-    const contextTurns: Turn[] = nextTurns.map(({ role, content }) => ({
-      role,
-      content,
-    }))
-    const buildSnapshot = (): HostedTurn[] => [
+    const contextTurns: Turn[] = isCustomTarget
+      ? nextTurns.map(({ role, content }) => ({ role, content }))
+      : [
+          { role: 'user', content: activeProofRun!.prompt },
+          {
+            role: 'assistant',
+            content: activeProofRun!.batches.map((b) => b.text).join(''),
+          },
+          ...nextTurns.map(({ role, content }) => ({ role, content })),
+        ]
+
+    if (isCustomTarget) {
+      setActiveCustomId(customThreadId)
+    }
+
+    let output = ''
+    const buildSnapshot = (settlementSnap?: TurnSettlement): HostedTurn[] => [
       ...nextTurns,
-      { role: 'assistant', content: output, modelLabel: label },
+      {
+        role: 'assistant',
+        content: output,
+        modelLabel: label,
+        settlement: settlementSnap,
+      },
     ]
+    setPendingTurns(buildSnapshot(initialTurn))
 
-    setActiveCustomId(threadId)
-    setSession({ status: 'Live chat' })
-    setPendingTurns(nextTurns)
+    let wallet: Awaited<ReturnType<typeof ensureTestnetWallet>> | null = null
+    let opened: Awaited<ReturnType<typeof openTestnetChannel>> | null = null
+    let generatedTokens = 0
+    let receivedTokens = 0
+    let queuedAckUnits = 0
+    let ackUnits = 0
+    let ackStroops = 0n
+    let highestSig = ''
+    let pieceCount = 0
+    let ackChain: Promise<void> = Promise.resolve()
 
-    let customPieceCount = 0
+    const patchLive = (patch: Partial<TurnSettlement>) => {
+      setLiveTurn((prev) => (prev ? { ...prev, ...patch } : prev))
+    }
+
+    const enqueueAck = (unitsToAck: number) => {
+      if (!opened || unitsToAck <= 0 || controller.signal.aborted) return
+      const ch = opened.channel
+      const secret = opened.commitSecret
+      const lim = opened.limit
+      ackChain = ackChain.then(async () => {
+        if (controller.signal.aborted) return
+        const allowed = Math.min(unitsToAck, lim - ackUnits, 25)
+        if (allowed <= 0) return
+        patchLive({ status: 'Awaiting ACK' })
+        try {
+          const res = await signBatchVoucher({
+            channel: ch,
+            commitSecret: secret,
+            previousStroops: String(ackStroops),
+            units: allowed,
+            limit: lim,
+          })
+          // If user clicked Stop while ACK was signing, do not advance commitment.
+          if (controller.signal.aborted) return
+          ackUnits += allowed
+          ackStroops = BigInt(res.amount)
+          highestSig = res.signature
+          patchLive({
+            status: 'Receiving',
+            acknowledged: ackUnits,
+            unacknowledged: Math.max(0, receivedTokens - ackUnits),
+            signed: res.amountXlm,
+            accepted: res.amountXlm,
+          })
+        } catch (err) {
+          if (!controller.signal.aborted) throw err
+        }
+      })
+    }
+
     try {
+      // 1. Fund ephemeral Stellar Testnet accounts (reused across turns in this browser session)
+      wallet = await ensureTestnetWallet(controller.signal)
+      if (controller.signal.aborted) throw new Error('aborted')
+
+      // 2. Open a fresh real Soroban one-way payment channel on Stellar Testnet
+      patchLive({ status: 'Opening channel' })
+      opened = await openTestnetChannel(wallet, budget, controller.signal)
+      patchLive({
+        status: 'Generating',
+        channel: opened.channel,
+        channelUrl: opened.channelUrl,
+      })
+      if (controller.signal.aborted) throw new Error('aborted')
+
+      // 3. Stream real tokens in verified 6 -> 25 batches with real Ed25519 Soroban vouchers
       const onPiece = (piece: string) => {
+        if (controller.signal.aborted) return
         output += piece
-        customPieceCount += 1
-        setChatStatus('Streaming…')
+        pieceCount += 1
         setPendingTurns(buildSnapshot())
-        if (!useCloud) {
-          totals = { generated: customPieceCount, received: customPieceCount }
-          setLiveUsage(totals)
+        if (!useCloud && opened) {
+          receivedTokens = Math.min(opened.limit, pieceCount)
+          generatedTokens = Math.max(generatedTokens, receivedTokens)
+          patchLive({
+            status: 'Receiving',
+            generated: generatedTokens,
+            received: receivedTokens,
+            unacknowledged: Math.max(0, receivedTokens - ackUnits),
+          })
+          const threshold = queuedAckUnits === 0 ? 6 : 25
+          while (
+            !controller.signal.aborted &&
+            receivedTokens - queuedAckUnits >= threshold &&
+            queuedAckUnits < opened.limit
+          ) {
+            const batchSize = Math.min(threshold, opened.limit - queuedAckUnits)
+            queuedAckUnits += batchSize
+            enqueueAck(batchSize)
+          }
         }
       }
+
       if (useCloud) {
-        await cloudReply(contextTurns, controller.signal, onPiece, (u) => {
-          totals = { ...totals, ...u }
-          setLiveUsage(totals)
-        })
+        await cloudReply(
+          contextTurns,
+          controller.signal,
+          onPiece,
+          (u) => {
+            if (controller.signal.aborted || !opened) return
+            if (typeof u.received === 'number') {
+              receivedTokens = Math.min(opened.limit, Math.max(receivedTokens, u.received))
+            }
+            if (typeof u.generated === 'number') {
+              generatedTokens = Math.max(generatedTokens, u.generated)
+            } else {
+              generatedTokens = Math.max(generatedTokens, receivedTokens)
+            }
+            patchLive({
+              status: 'Receiving',
+              generated: generatedTokens,
+              received: receivedTokens,
+              unacknowledged: Math.max(0, receivedTokens - ackUnits),
+            })
+            const threshold = queuedAckUnits === 0 ? 6 : 25
+            while (
+              !controller.signal.aborted &&
+              receivedTokens - queuedAckUnits >= threshold &&
+              queuedAckUnits < opened.limit
+            ) {
+              const batchSize = Math.min(threshold, opened.limit - queuedAckUnits)
+              queuedAckUnits += batchSize
+              enqueueAck(batchSize)
+            }
+          },
+          opened.limit,
+        )
       } else {
-        await browserReply(contextTurns, controller.signal, setChatStatus, onPiece)
+        await browserReply(
+          contextTurns,
+          controller.signal,
+          (st) => patchLive({ status: st === 'Thinking…' ? 'Generating' : 'Receiving' }),
+          onPiece,
+        )
       }
-      if (!output && !controller.signal.aborted) throw Error('empty')
+
+      // Final batch reconciliation on clean completion (never on Stop!)
+      if (!controller.signal.aborted && opened) {
+        const finalTotal = Math.min(
+          opened.limit,
+          Math.max(receivedTokens, generatedTokens, pieceCount),
+        )
+        receivedTokens = finalTotal
+        generatedTokens = Math.max(generatedTokens, finalTotal)
+        while (queuedAckUnits < finalTotal) {
+          const step = Math.min(25, finalTotal - queuedAckUnits)
+          queuedAckUnits += step
+          enqueueAck(step)
+        }
+      }
+
+      await ackChain
+      if (!output && !controller.signal.aborted) throw new Error('empty')
     } catch (e) {
       if (!controller.signal.aborted) {
         const reason = e instanceof Error ? e.message : ''
         setError(
           reason === 'length'
             ? 'Message too long. Try a shorter prompt.'
-            : useCloud
-              ? reason === '429'
-                ? 'NVIDIA rate limit reached. Try again in a moment.'
-                : reason === '503'
-                  ? 'NVIDIA API key is not configured on this deployment. Switch to Qwen2.5 On device in the top menu.'
-                  : 'Nemotron could not finish. Retry or switch to Qwen2.5 On device.'
-              : reason === 'hash'
-                ? 'Model integrity check failed. Retry to download again.'
-                : 'On-device Qwen2.5 could not finish. Retry or switch to Nemotron 3 Ultra.',
+            : reason === '429'
+              ? 'NVIDIA rate limit reached. Try again in a moment.'
+              : reason === '503'
+                ? 'NVIDIA API key is not configured on this deployment. Switch to Qwen2.5 On device in the top menu.'
+                : reason === 'empty'
+                  ? 'Model returned no output. Please retry.'
+                  : reason || 'Could not complete live Stellar Testnet channel turn.',
         )
       }
-    } finally {
-      if (output) {
-        const finalUsage: Usage = {
-          generated: totals.generated ?? totals.received ?? customPieceCount,
-          received: totals.received ?? totals.generated ?? customPieceCount,
+    }
+
+    // Wait for any already-dispatched ACK promise before settling
+    try {
+      await ackChain
+    } catch {}
+
+    // 4. ALWAYS settle & refund the opened Soroban channel on Stellar Testnet (normal OR stopped!)
+    let finalSettlement: TurnSettlement | undefined
+    if (opened && wallet) {
+      patchLive({
+        status: 'Settling',
+        settling: true,
+        cancel: controller.signal.aborted,
+        generated: Math.max(generatedTokens, receivedTokens),
+        received: receivedTokens,
+        acknowledged: ackUnits,
+        unacknowledged: Math.max(0, receivedTokens - ackUnits),
+        signed: xlmFromStroops(ackStroops),
+        accepted: xlmFromStroops(ackStroops),
+      })
+      try {
+        const closed = await closeTestnetChannel({
+          channel: opened.channel,
+          buyerSecret: wallet.buyerSecret,
+          merchantSecret: wallet.merchantSecret,
+          openTx: opened.openTx,
+          amountStroops: String(ackStroops),
+          signatureHex: highestSig,
+        })
+        finalSettlement = {
+          id: turnId,
+          status: 'Confirmed',
+          budget,
+          generated: Math.max(generatedTokens, receivedTokens),
+          received: receivedTokens,
+          acknowledged: ackUnits,
+          unacknowledged: Math.max(0, receivedTokens - ackUnits),
+          signed: closed.receipt.payout,
+          accepted: closed.receipt.payout,
+          channel: closed.channel,
+          channelUrl: closed.channelUrl,
+          receipt: closed.receipt,
+          running: false,
+          settling: false,
+          cancel: controller.signal.aborted,
         }
-        const finalTurns: HostedTurn[] = [
-          ...nextTurns,
-          { role: 'assistant', content: output, modelLabel: label, usage: finalUsage },
-        ]
+      } catch (closeErr) {
+        setError(
+          closeErr instanceof Error
+            ? `Channel ${opened.channel.slice(0, 8)}… settlement error: ${closeErr.message}`
+            : 'Stellar Testnet settlement failed.',
+        )
+      }
+    }
+
+    if (output || finalSettlement) {
+      const finalUsage: Usage = {
+        generated: finalSettlement?.generated ?? Math.max(generatedTokens, receivedTokens),
+        received: finalSettlement?.received ?? receivedTokens,
+      }
+      const completedTurns: HostedTurn[] = [
+        ...nextTurns,
+        {
+          role: 'assistant',
+          content: output || '(Stopped before first token — full 1.000 XLM refunded on-chain.)',
+          modelLabel: label,
+          usage: finalUsage,
+          settlement: finalSettlement,
+        },
+      ]
+      if (isCustomTarget) {
         const nextThread: CustomThread = {
-          id: threadId,
+          id: customThreadId,
           cloud: useCloud,
           usage: finalUsage,
           budget,
-          turns: finalTurns,
+          turns: completedTurns,
           updated: Date.now(),
         }
         persistCustomThreads(
-          [nextThread, ...customThreads.filter((t) => t.id !== threadId)].slice(0, 30),
+          [nextThread, ...customThreads.filter((t) => t.id !== customThreadId)].slice(0, 30),
         )
-      } else {
-        if (!activeCustomThread) setActiveCustomId('')
-        setPrompt(request)
+      } else if (activeProofRun) {
+        persistProofFollowups({
+          ...proofFollowups,
+          [activeProofRun.id]: {
+            turns: completedTurns,
+            usage: finalUsage,
+            updated: Date.now(),
+          },
+        })
       }
-      chatAbortRef.current = null
-      setPendingTurns(null)
-      setChatStatus('')
-      requestAnimationFrame(() => textareaRef.current?.focus())
+      if (finalSettlement) setInspectedTurnId(finalSettlement.id)
+    } else {
+      if (isCustomTarget && !activeCustomThread) setActiveCustomId('')
+      setPrompt(request)
     }
+
+    chatAbortRef.current = null
+    setPendingTurns(null)
+    setLiveTurn(null)
+    requestAnimationFrame(() => textareaRef.current?.focus())
   }, [
     s.running,
+    liveTurn,
     prompt,
     budget,
     activeCustomThread,
@@ -1018,21 +1196,24 @@ export default function DashboardPage() {
         turnCount: 2 + extra,
       }
     })
-    const customItems: HistoryItem[] = customThreads.map((t) => ({
-      id: t.id,
-      prompt: t.turns[0]?.content || 'Live chat',
-      budget: t.budget || '1.000',
-      status: 'Saved',
-      running: false,
-      units: 0,
-      generated: t.usage?.generated ?? 0,
-      ack: '0.000',
-      payout: null,
-      refund: null,
-      updated: t.updated,
-      hasReceipt: false,
-      turnCount: t.turns.length,
-    }))
+    const customItems: HistoryItem[] = customThreads.map((t) => {
+      const settled = latestSettledTurn(t.turns)
+      return {
+        id: t.id,
+        prompt: t.turns[0]?.content || 'Live chat',
+        budget: settled?.budget || t.budget || '1.000',
+        status: settled?.status || 'Saved',
+        running: false,
+        units: settled?.acknowledged ?? 0,
+        generated: settled?.generated ?? t.usage?.generated ?? 0,
+        ack: settled?.accepted ?? '0.000',
+        payout: settled?.receipt?.payout ?? null,
+        refund: settled?.receipt?.refund ?? null,
+        updated: t.updated,
+        hasReceipt: Boolean(settled?.receipt),
+        turnCount: t.turns.length,
+      }
+    })
     return [...proofItems, ...customItems]
   }, [proofFollowups, customThreads])
 
@@ -1047,17 +1228,95 @@ export default function DashboardPage() {
     : Boolean(info?.ready) && Boolean(prompt.trim()) && promptSize <= maxBytes
   const unit = info?.currency || 'test XLM'
 
+  // Determine which single turn's real Soroban channel is currently displayed in the right rail
+  const activeHostedSettlement: TurnSettlement | null = useMemo(() => {
+    if (!isHosted) return null
+    if (liveTurn) return liveTurn
+    if (s.running) {
+      return {
+        id: s.id,
+        status: s.status,
+        budget: s.budget || '1.000',
+        generated: s.generated ?? 0,
+        received: s.n ?? 0,
+        acknowledged: s.units ?? 0,
+        unacknowledged: s.unacknowledged ?? 0,
+        signed: s.signed ?? '0.000',
+        accepted: s.ack ?? '0.000',
+        channel: s.channel ?? null,
+        channelUrl: s.channelUrl ?? null,
+        receipt: s.receipt ?? null,
+        running: true,
+        settling: Boolean(s.settling),
+        cancel: Boolean(s.cancel),
+      }
+    }
+
+    const threadTurns = activeCustomId
+      ? activeCustomThread?.turns ?? []
+      : activeProofFollowups
+
+    if (inspectedTurnId) {
+      if (isProofView && s.id === inspectedTurnId) {
+        return {
+          id: s.id,
+          status: s.status || 'Confirmed',
+          budget: s.budget || '1.000',
+          generated: s.generated ?? 0,
+          received: s.n ?? 0,
+          acknowledged: s.units ?? 0,
+          unacknowledged: s.unacknowledged ?? 0,
+          signed: s.signed ?? '0.000',
+          accepted: s.ack ?? '0.000',
+          channel: s.channel ?? null,
+          channelUrl: s.channelUrl ?? null,
+          receipt: s.receipt ?? null,
+        }
+      }
+      const found = threadTurns.find((t) => t.settlement?.id === inspectedTurnId)
+      if (found?.settlement) return found.settlement
+    }
+
+    const latest = latestSettledTurn(threadTurns)
+    if (latest) return latest
+
+    if (isProofView && s.id) {
+      return {
+        id: s.id,
+        status: s.status || 'Confirmed',
+        budget: s.budget || '1.000',
+        generated: s.generated ?? 0,
+        received: s.n ?? 0,
+        acknowledged: s.units ?? 0,
+        unacknowledged: s.unacknowledged ?? 0,
+        signed: s.signed ?? '0.000',
+        accepted: s.ack ?? '0.000',
+        channel: s.channel ?? null,
+        channelUrl: s.channelUrl ?? null,
+        receipt: s.receipt ?? null,
+      }
+    }
+
+    return null
+  }, [
+    isHosted,
+    liveTurn,
+    s,
+    activeCustomId,
+    activeCustomThread,
+    activeProofFollowups,
+    inspectedTurnId,
+    isProofView,
+  ])
+
   const status = isHosted
-    ? chatBusy
-      ? chatStatus
-      : s.running
-        ? s.status
-        : activeCustomId
-          ? 'Live chat'
-          : s.status || 'Ready'
+    ? activeHostedSettlement?.status || 'Ready'
     : s.status || (envMode === 'detecting' ? 'Connecting' : 'Ready')
 
-  const badgeTone = statusBadgeTone(status, Boolean(s.receipt) && !activeCustomId)
+  const rightHasReceipt = isHosted
+    ? Boolean(activeHostedSettlement?.receipt)
+    : Boolean(s.receipt)
+  const badgeTone = statusBadgeTone(status, rightHasReceipt)
   const history: HistoryItem[] = isHosted
     ? hostedHistory
     : Array.isArray(s.history)
@@ -1103,8 +1362,12 @@ export default function DashboardPage() {
   const handleAction = () => {
     if (isHosted) {
       if (chatBusy) {
-        chatAbortRef.current?.abort()
-        setChatStatus('Stopping…')
+        if (!liveTurn?.settling) {
+          chatAbortRef.current?.abort()
+          setLiveTurn((prev) =>
+            prev ? { ...prev, cancel: true, status: 'Settling' } : prev,
+          )
+        }
         return
       }
       if (s.running) {
@@ -1130,10 +1393,11 @@ export default function DashboardPage() {
 
   const handleNewChat = useCallback(() => {
     if (isHosted) {
-      if (chatAbortRef.current) return
+      if (chatAbortRef.current || liveTurn) return
       clearReplayTimers()
       replayCancelRef.current = true
       setActiveCustomId('')
+      setInspectedTurnId(null)
       setSession({ status: 'Ready' })
       setPrompt('')
       setBudget('1.000')
@@ -1145,15 +1409,16 @@ export default function DashboardPage() {
       return
     }
     callLocal('new')
-  }, [isHosted, clearReplayTimers, callLocal, router])
+  }, [isHosted, liveTurn, clearReplayTimers, callLocal, router])
 
   const handleSelectSession = useCallback(
     (sessionId: string) => {
       if (isHosted) {
-        if (chatAbortRef.current) return
+        if (chatAbortRef.current || liveTurn) return
         clearReplayTimers()
         replayCancelRef.current = true
         setError('')
+        setInspectedTurnId(null)
         const matchKey = RECORDED_ORDER.find((k) => recorded.runs[k].id === sessionId)
         if (matchKey) {
           setSelectedRunKey(matchKey)
@@ -1166,7 +1431,7 @@ export default function DashboardPage() {
         const custom = customThreads.find((t) => t.id === sessionId)
         if (custom) {
           setActiveCustomId(custom.id)
-          setSession({ status: 'Live chat' })
+          setSession({ status: 'Ready' })
           setPrompt('')
           setBudget(custom.budget || '1.000')
         }
@@ -1174,7 +1439,7 @@ export default function DashboardPage() {
       }
       callLocal('select', { sessionId })
     },
-    [isHosted, clearReplayTimers, customThreads, callLocal],
+    [isHosted, liveTurn, clearReplayTimers, customThreads, callLocal],
   )
 
   const handleStarterCard = (card: (typeof STARTER_CARDS)[number]) => {
@@ -1184,16 +1449,24 @@ export default function DashboardPage() {
   }
 
   const actionDisabled = isHosted
-    ? !(chatBusy || s.running) && !valid
+    ? chatBusy
+      ? Boolean(liveTurn?.settling || liveTurn?.cancel)
+      : !s.running && !valid
     : busy ||
       !s.status ||
       (!locked && !valid) ||
       Boolean(s.running && (s.cancel || s.settling))
 
   const actionLabel = isHosted
-    ? chatBusy || s.running
-      ? 'Stop'
-      : 'Send'
+    ? chatBusy
+      ? liveTurn?.settling
+        ? 'Settling…'
+        : liveTurn?.cancel
+          ? 'Stopping…'
+          : 'Cancel & settle'
+      : s.running
+        ? 'Stop'
+        : 'Send'
     : busy
       ? 'Checking…'
       : s.running
@@ -1206,67 +1479,42 @@ export default function DashboardPage() {
           ? 'Reconcile'
           : 'Fund & send'
 
-  // Right-rail telemetry calculations (cumulative across continuous turns, truthful to Stellar proof)
-  const streamingGen = chatBusy
-    ? (liveUsage.generated ?? liveUsage.received ?? 0)
-    : 0
-  const streamingRec = chatBusy
-    ? (liveUsage.received ?? liveUsage.generated ?? 0)
-    : 0
-
-  const proofFollowupTotals = useMemo(
-    () => sumTurnUsage(activeProofFollowups, activeProofUsage),
-    [activeProofFollowups, activeProofUsage],
-  )
-  const customThreadTotals = useMemo(
-    () => sumTurnUsage(activeCustomThread?.turns ?? [], activeCustomThread?.usage),
-    [activeCustomThread],
-  )
-
-  const liveFollowupGen = isProofView && !s.running
-    ? proofFollowupTotals.generated + streamingGen
-    : 0
-  const liveFollowupRec = isProofView && !s.running
-    ? proofFollowupTotals.received + streamingRec
-    : 0
-
-  const customTotalGen = customThreadTotals.generated + (activeCustomId ? streamingGen : 0)
-  const customTotalRec = customThreadTotals.received + (activeCustomId ? streamingRec : 0)
-
+  // Right-rail metrics: 100% aligned to the single active/selected Soroban channel!
   const rightGenerated = isHosted
-    ? isProofView
-      ? (s.generated ?? 0) + liveFollowupGen
-      : activeCustomId
-        ? customTotalGen
-        : 0
+    ? (activeHostedSettlement?.generated ?? null)
     : s.generated
-
   const rightReceived = isHosted
-    ? isProofView
-      ? (s.n ?? 0) + liveFollowupRec
-      : activeCustomId
-        ? customTotalRec
-        : 0
+    ? (activeHostedSettlement?.received ?? null)
     : s.n
-
   const rightAcknowledged = isHosted
-    ? isProofView
-      ? s.units
-      : 0
+    ? (activeHostedSettlement?.acknowledged ?? null)
     : acknowledged
-
   const rightUnacknowledged = isHosted
-    ? isProofView
-      ? (s.unacknowledged ?? 0) + liveFollowupRec
-      : activeCustomId
-        ? customTotalRec
-        : 0
+    ? (activeHostedSettlement?.unacknowledged ?? null)
     : envMode === 'local' && acknowledged != null
       ? s.n - acknowledged
       : s.unacknowledged
-
-  const rightSigned = isHosted ? (isProofView ? s.signed : '0.000') : s.signed
-  const rightAccepted = isHosted ? (isProofView ? s.ack : '0.000') : s.ack
+  const rightSigned = isHosted
+    ? (activeHostedSettlement?.signed ?? null)
+    : s.signed
+  const rightAccepted = isHosted
+    ? (activeHostedSettlement?.accepted ?? null)
+    : s.ack
+  const rightBudget = isHosted
+    ? (activeHostedSettlement?.budget || budget)
+    : (s.budget || budget)
+  const rightReceipt = isHosted
+    ? (activeHostedSettlement?.receipt ?? null)
+    : s.receipt
+  const rightChannel = isHosted
+    ? (activeHostedSettlement?.channel ?? null)
+    : s.channel
+  const rightChannelUrl = isHosted
+    ? (activeHostedSettlement?.channelUrl ?? null)
+    : s.channelUrl
+  const rightSessionId = isHosted
+    ? activeHostedSettlement?.id
+    : s.id
 
   const composerBox = (
     <div className="tf-composer p-3.5 sm:p-4 w-full">
@@ -1284,8 +1532,8 @@ export default function DashboardPage() {
           placeholder={
             isHosted
               ? isProofView
-                ? `Continue this chat with ${activeHostedModelMeta.shortLabel}… (Enter to send)`
-                : `Ask ${activeHostedModelMeta.shortLabel} anything… (Enter to send)`
+                ? `Continue this chat (opens a fresh Stellar Testnet Soroban channel)…`
+                : `Ask ${activeHostedModelMeta.shortLabel} anything (billed on Stellar Testnet in 6→25 token batches)…`
               : 'Ask me anything… (billed in verified batches of up to 25 tokens)'
           }
           onChange={(e) => setPrompt(e.target.value)}
@@ -1425,7 +1673,7 @@ export default function DashboardPage() {
           {/* Canvas Top Bar */}
           <header className="flex items-center justify-between gap-3 px-4 sm:px-5 h-13 py-2.5 border-b border-white/[0.06] flex-none relative z-20">
             <div className="flex items-center gap-2 min-w-0">
-              {/* Interactive Model Switcher Pill (works in BOTH hosted and local mode!) */}
+              {/* Interactive Model Switcher Pill */}
               <div ref={modelMenuRef} className="relative min-w-0">
                 <div
                   role="button"
@@ -1487,10 +1735,10 @@ export default function DashboardPage() {
                   <div
                     role="listbox"
                     aria-label="Select inference model"
-                    className="absolute left-0 mt-2 w-[300px] rounded-2xl bg-[#0c0e13] border border-white/[0.14] shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 z-40"
+                    className="absolute left-0 mt-2 w-[310px] rounded-2xl bg-[#0c0e13] border border-white/[0.14] shadow-[0_24px_60px_rgba(0,0,0,0.85)] p-1.5 z-40"
                   >
                     <div className="px-2.5 py-1.5 text-[10px] font-mono uppercase tracking-[0.16em] text-zinc-500">
-                      {isHosted ? 'Live Chat Model' : 'Inference Model'}
+                      {isHosted ? 'Live Metered Model' : 'Inference Model'}
                     </div>
 
                     {isHosted ? (
@@ -1531,7 +1779,6 @@ export default function DashboardPage() {
                       })
                     ) : (
                       <>
-                        {/* Auto Failover Option (Local Mode) */}
                         <div
                           role="option"
                           aria-selected={selectedProvider === 'auto'}
@@ -1669,11 +1916,9 @@ export default function DashboardPage() {
             <div className="px-4 sm:px-5 py-2 bg-white/[0.03] border-b border-white/[0.07] flex items-center justify-between gap-3 text-[11px] text-zinc-400 flex-none">
               <span className="truncate">
                 <strong className="font-mono uppercase tracking-wider text-zinc-200 mr-2">
-                  {isProofView ? 'Verified Proof + Live Chat' : 'Live Hosted Chat'}
+                  Live Stellar Testnet Channels
                 </strong>
-                {isProofView
-                  ? 'Turn 1 is a verified Stellar Testnet proof. Type below to continue chatting via NVIDIA.'
-                  : 'Continuous live chat via NVIDIA. Run locally on 127.0.0.1:3064 for live Soroban signing.'}
+                Every turn opens &amp; settles a real Soroban channel with ephemeral Friendbot keys. Click any turn badge to inspect its receipt.
               </span>
             </div>
           ) : null}
@@ -1682,13 +1927,12 @@ export default function DashboardPage() {
           {!hasConversation ? (
             <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-8 flex flex-col items-center justify-center">
               <div className="w-full max-w-[680px] flex flex-col items-center">
-                {/* Monochrome Glass Diamond Emblem */}
                 <div className="tf-emblem-hero w-15 h-15 sm:w-16 sm:h-16 rounded-2xl grid place-items-center text-white mb-5">
                   <DiamondMark className="w-8 h-8" />
                 </div>
 
                 <div className="font-mono text-[10.5px] uppercase tracking-[0.22em] text-zinc-400 mb-2">
-                  {isHosted ? 'STELLAR SOROBAN · LIVE CHAT' : 'STELLAR SOROBAN CHANNEL'}
+                  STELLAR SOROBAN CHANNEL
                 </div>
                 <h1 className="text-2xl sm:text-[32px] font-semibold tracking-[-0.035em] text-white text-center mb-6">
                   Pay for the output you accept
@@ -1745,7 +1989,7 @@ export default function DashboardPage() {
             </div>
           ) : (
             <div className="flex-1 min-h-0 flex flex-col">
-              {/* Continuous Chat Thread: User bubbles on Right, clean open System prose on Left */}
+              {/* Continuous Chat Thread */}
               <div className="flex-1 overflow-y-auto px-5 sm:px-8 py-6">
                 <div className="w-full space-y-6">
                   {/* Turn 1 (Recorded Stellar Testnet proof OR Local supervised session) */}
@@ -1764,7 +2008,7 @@ export default function DashboardPage() {
                       </div>
 
                       <div className="w-full">
-                        <div className="flex items-center justify-between gap-3 mb-2.5">
+                        <div className="flex items-center justify-between gap-3 mb-2.5 flex-wrap">
                           <div className="flex items-center gap-2 min-w-0">
                             <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white flex-none">
                               <DiamondMark className="w-3.5 h-3.5" />
@@ -1775,6 +2019,28 @@ export default function DashboardPage() {
                             >
                               {modelDisplay}
                             </span>
+                            {isHosted && s.receipt ? (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => setInspectedTurnId(s.id)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault()
+                                    setInspectedTurnId(s.id)
+                                  }
+                                }}
+                                className={
+                                  'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[10.5px] cursor-pointer transition-colors ' +
+                                  (activeHostedSettlement?.id === s.id
+                                    ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
+                                    : 'bg-white/[0.04] border border-white/[0.1] text-zinc-400 hover:text-white')
+                                }
+                              >
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                {s.receipt.payout} XLM · {s.units}/{s.generated} tok
+                              </span>
+                            ) : null}
                             {s.running ? (
                               <span className="font-mono text-[11px] text-zinc-500 whitespace-nowrap">
                                 · {isHosted ? 'replaying stream…' : status + '…'}
@@ -1792,6 +2058,7 @@ export default function DashboardPage() {
                                   const next = { ...proofFollowups }
                                   delete next[s.id]
                                   persistProofFollowups(next)
+                                  setInspectedTurnId(s.id)
                                 }}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
@@ -1799,6 +2066,7 @@ export default function DashboardPage() {
                                     const next = { ...proofFollowups }
                                     delete next[s.id]
                                     persistProofFollowups(next)
+                                    setInspectedTurnId(s.id)
                                   }
                                 }}
                               >
@@ -1847,13 +2115,18 @@ export default function DashboardPage() {
                         </div>
                       </div>
 
-                      {/* Continuous Follow-Up Turns right underneath Turn 1! */}
-                      {proofFollowupMessages.map((m, idx) =>
-                        m.role === 'user' ? (
+                      {/* Continuous Follow-Up Turns — each with its own real Soroban Testnet channel! */}
+                      {proofFollowupMessages.map((m, idx) => {
+                        const isLatestPending =
+                          chatBusy && idx === proofFollowupMessages.length - 1
+                        const turnMeta = isLatestPending ? liveTurn : m.settlement
+                        return m.role === 'user' ? (
                           <div key={`pf-${idx}`} className="flex justify-end">
                             <div className="max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.09] border border-white/[0.14] text-[14.5px] text-white leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                               <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
-                                <span>YOU · FOLLOW-UP</span>
+                                <span>
+                                  YOU · TURN {Math.floor(idx / 2) + 2}
+                                </span>
                                 {m.budget ? (
                                   <span className="whitespace-nowrap">
                                     CAP {m.budget} {unit}
@@ -1865,39 +2138,82 @@ export default function DashboardPage() {
                           </div>
                         ) : (
                           <div key={`pf-${idx}`} className="w-full">
-                            <div className="flex items-center gap-2 mb-2.5">
+                            <div className="flex items-center gap-2 mb-2.5 flex-wrap">
                               <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white flex-none">
                                 <DiamondMark className="w-3.5 h-3.5" />
                               </span>
                               <span className="font-mono text-xs text-zinc-400 truncate">
                                 {m.modelLabel || activeHostedModelMeta.shortLabel}
                               </span>
-                              {chatBusy && idx === proofFollowupMessages.length - 1 ? (
-                                <span className="font-mono text-[11px] text-zinc-500 whitespace-nowrap">
-                                  · {chatStatus}
+                              {turnMeta ? (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => setInspectedTurnId(turnMeta.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault()
+                                      setInspectedTurnId(turnMeta.id)
+                                    }
+                                  }}
+                                  className={
+                                    'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[10.5px] cursor-pointer transition-colors ' +
+                                    (activeHostedSettlement?.id === turnMeta.id
+                                      ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
+                                      : 'bg-white/[0.04] border border-white/[0.1] text-zinc-400 hover:text-white')
+                                  }
+                                >
+                                  <span
+                                    className={
+                                      'w-1.5 h-1.5 rounded-full ' +
+                                      (turnMeta.receipt
+                                        ? 'bg-emerald-400'
+                                        : 'bg-white animate-pulse')
+                                    }
+                                  />
+                                  {turnMeta.receipt
+                                    ? `${turnMeta.receipt.payout} XLM · ${turnMeta.acknowledged}/${turnMeta.generated} tok`
+                                    : turnMeta.status}
                                 </span>
                               ) : null}
                             </div>
                             <div className="w-full pl-0 sm:pl-8 text-[15px] leading-[1.8] whitespace-pre-wrap break-words text-zinc-100">
-                              {m.content}
-                              {chatBusy && idx === proofFollowupMessages.length - 1 ? (
-                                <span className="tf-cursor" aria-hidden="true" />
-                              ) : null}
+                              {m.content ? (
+                                <>
+                                  {m.content}
+                                  {isLatestPending && !liveTurn?.settling ? (
+                                    <span className="tf-cursor" aria-hidden="true" />
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span className="text-zinc-500 font-mono text-sm">
+                                  {liveTurn?.status === 'Funding'
+                                    ? 'Funding ephemeral Testnet channel account…'
+                                    : liveTurn?.status === 'Opening channel'
+                                      ? 'Opening Soroban payment channel on Stellar Testnet…'
+                                      : liveTurn?.status
+                                        ? `${liveTurn.status}…`
+                                        : ''}
+                                </span>
+                              )}
                             </div>
                           </div>
-                        ),
-                      )}
+                        )
+                      })}
                     </>
                   ) : null}
 
                   {/* Custom Continuous Chat Thread (started via + New Chat) */}
                   {activeCustomId
-                    ? customMessages.map((m, idx) =>
-                        m.role === 'user' ? (
+                    ? customMessages.map((m, idx) => {
+                        const isLatestPending =
+                          chatBusy && idx === customMessages.length - 1
+                        const turnMeta = isLatestPending ? liveTurn : m.settlement
+                        return m.role === 'user' ? (
                           <div key={`cm-${idx}`} className="flex justify-end">
                             <div className="max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 bg-white/[0.09] border border-white/[0.14] text-[14.5px] text-white leading-relaxed shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
                               <div className="flex items-center justify-between gap-4 mb-1 font-mono text-[10px] text-zinc-400">
-                                <span>YOU</span>
+                                <span>YOU · TURN {Math.floor(idx / 2) + 1}</span>
                                 <span className="whitespace-nowrap">
                                   CAP {m.budget || budget} {unit}
                                 </span>
@@ -1907,28 +2223,68 @@ export default function DashboardPage() {
                           </div>
                         ) : (
                           <div key={`cm-${idx}`} className="w-full">
-                            <div className="flex items-center gap-2 mb-2.5">
+                            <div className="flex items-center gap-2 mb-2.5 flex-wrap">
                               <span className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.15] grid place-items-center text-white flex-none">
                                 <DiamondMark className="w-3.5 h-3.5" />
                               </span>
                               <span className="font-mono text-xs text-zinc-400 truncate">
                                 {m.modelLabel || activeHostedModelMeta.shortLabel}
                               </span>
-                              {chatBusy && idx === customMessages.length - 1 ? (
-                                <span className="font-mono text-[11px] text-zinc-500 whitespace-nowrap">
-                                  · {chatStatus}
+                              {turnMeta ? (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  onClick={() => setInspectedTurnId(turnMeta.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault()
+                                      setInspectedTurnId(turnMeta.id)
+                                    }
+                                  }}
+                                  className={
+                                    'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full font-mono text-[10.5px] cursor-pointer transition-colors ' +
+                                    (activeHostedSettlement?.id === turnMeta.id
+                                      ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-300'
+                                      : 'bg-white/[0.04] border border-white/[0.1] text-zinc-400 hover:text-white')
+                                  }
+                                >
+                                  <span
+                                    className={
+                                      'w-1.5 h-1.5 rounded-full ' +
+                                      (turnMeta.receipt
+                                        ? 'bg-emerald-400'
+                                        : 'bg-white animate-pulse')
+                                    }
+                                  />
+                                  {turnMeta.receipt
+                                    ? `${turnMeta.receipt.payout} XLM · ${turnMeta.acknowledged}/${turnMeta.generated} tok`
+                                    : turnMeta.status}
                                 </span>
                               ) : null}
                             </div>
                             <div className="w-full pl-0 sm:pl-8 text-[15px] leading-[1.8] whitespace-pre-wrap break-words text-zinc-100">
-                              {m.content}
-                              {chatBusy && idx === customMessages.length - 1 ? (
-                                <span className="tf-cursor" aria-hidden="true" />
-                              ) : null}
+                              {m.content ? (
+                                <>
+                                  {m.content}
+                                  {isLatestPending && !liveTurn?.settling ? (
+                                    <span className="tf-cursor" aria-hidden="true" />
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span className="text-zinc-500 font-mono text-sm">
+                                  {liveTurn?.status === 'Funding'
+                                    ? 'Funding ephemeral Testnet channel account…'
+                                    : liveTurn?.status === 'Opening channel'
+                                      ? 'Opening Soroban payment channel on Stellar Testnet…'
+                                      : liveTurn?.status
+                                        ? `${liveTurn.status}…`
+                                        : ''}
+                                </span>
+                              )}
                             </div>
                           </div>
-                        ),
-                      )
+                        )
+                      })
                     : null}
 
                   <div ref={threadBottomRef} />
@@ -1980,14 +2336,13 @@ export default function DashboardPage() {
               Channel State
             </div>
             <PipelineRail
-              status={activeCustomId ? 'Ready' : status}
+              status={status}
               running={Boolean(s.running || chatBusy)}
-              hasReceipt={Boolean(s.receipt) && !activeCustomId}
-              chatStreaming={chatBusy}
+              hasReceipt={rightHasReceipt}
             />
           </div>
 
-          {/* 2. Live 6-Cell Token & Payment Telemetry */}
+          {/* 2. Live 6-Cell Token & Payment Telemetry — 100% aligned to active Soroban channel */}
           <div>
             <div className="text-[10px] font-mono uppercase tracking-[0.15em] text-zinc-500 mb-2">
               Token Accounting
@@ -2001,23 +2356,14 @@ export default function DashboardPage() {
               accepted={rightAccepted}
               unit={unit}
             />
-            {isHosted && isProofView && liveFollowupRec > 0 ? (
-              <p className="mt-2 text-[11px] font-mono text-zinc-400 leading-relaxed">
-                Turn 1 verified: {s.units}/{s.generated} tok ({s.ack} XLM) · Live follow-ups: +{liveFollowupGen} tok (unbilled).
-              </p>
-            ) : isHosted && !isProofView ? (
-              <p className="mt-2 text-[11px] text-zinc-400 leading-relaxed">
-                Cumulative live tokens shown above. Hosted chat does not sign or spend XLM.
-              </p>
-            ) : null}
           </div>
 
           {/* 3. Escrow Utilization Bar */}
           <EscrowMeter
             deposit={info?.deposit}
-            budget={isProofView ? s.budget || budget : budget}
-            signed={isProofView ? s.signed : '0.000'}
-            accepted={isProofView ? s.ack : '0.000'}
+            budget={rightBudget}
+            signed={rightSigned || '0.000'}
+            accepted={rightAccepted || '0.000'}
             unit={unit}
           />
 
@@ -2027,13 +2373,13 @@ export default function DashboardPage() {
               Verification &amp; Channel
             </div>
             <ReceiptCard
-              receipt={activeCustomId ? null : s.receipt}
+              receipt={rightReceipt}
               replayStopped={replayStopped}
-              sessionId={activeCustomId ? undefined : s.id}
+              sessionId={rightSessionId}
               status={status}
               unit={unit}
-              channel={activeCustomId ? undefined : s.channel}
-              channelUrl={activeCustomId ? undefined : s.channelUrl}
+              channel={rightChannel}
+              channelUrl={rightChannelUrl}
             />
           </div>
         </div>
