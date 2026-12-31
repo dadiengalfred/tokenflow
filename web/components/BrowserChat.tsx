@@ -1,9 +1,17 @@
+import { cloudReply } from '../lib/cloudChat'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { reply, type Turn } from '../lib/browserModel'
 import { SessionSidebar, type HistoryItem } from './SessionSidebar'
 
-type Thread = { id: string; turns: Turn[]; updated: number }
+const starters = [
+  ['Build an app', 'Plan a habit tracker', 'Help me build a habit tracker in React. Start with a simple feature list and give me the code for the first screen.'],
+  ['Explain a concept', 'How Stellar payments work', 'Explain how Stellar payment channels work using a simple example with a buyer and a seller.'],
+  ['Write a message', 'Draft a product launch', 'Write a short launch announcement for an AI tool that helps students turn notes into quizzes.'],
+  ['Plan a project', 'Map out a weekend build', 'Create a two day plan for building and testing a prototype with a small team. Include a checklist for the demo.'],
+]
+
+type Thread = { cloud?: boolean; id: string; turns: Turn[]; updated: number }
 const storage = 'tokenflow.browserChats.v1'
 const button =
   'rounded-full text-xs px-3 py-2 border border-white/15 hover:bg-white/10 disabled:opacity-40'
@@ -28,6 +36,10 @@ export function BrowserChat({
   const bottom = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const current = threads.find((t) => t.id === id)
+  const [useCloud, setCloud] = useState(true)
+  // Old threads were promised device-only inference. Never upload their context.
+  const cloud = current ? current.cloud === true : useCloud
+  const name = cloud ? 'Nemotron 3 Ultra' : 'Qwen2.5'
   const busy = !!status
   const messages = busy ? pending : current?.turns || []
   useEffect(() => {
@@ -48,7 +60,7 @@ export function BrowserChat({
         )
       ) {
         setThreads(saved)
-        if (!blank) setId(saved[0]?.id || '')
+        if (!blank && saved[0]?.cloud === true) setId(saved[0].id)
       }
     } catch {
       setPrivate(true)
@@ -69,6 +81,7 @@ export function BrowserChat({
   }
   function select(value: string) {
     if (task.current) return
+    setCloud(true)
     setId(value)
     setError('')
     setInput('')
@@ -98,11 +111,13 @@ export function BrowserChat({
       { role: 'assistant', content: output },
     ]
     try {
-      await reply(next, controller.signal, setStatus, (piece) => {
+      const receive = (piece: string) => {
         output += piece
         setStatus('Responding…')
         setPending(result())
-      })
+      }
+      if (cloud) await cloudReply(next, controller.signal, receive)
+      else await reply(next, controller.signal, setStatus, receive)
       if (!output && !controller.signal.aborted) throw Error('empty')
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -110,6 +125,10 @@ export function BrowserChat({
         setError(
           reason === 'length'
             ? 'Message too long. Try a shorter prompt.'
+            : cloud
+              ? reason === '429' ? 'Chat is busy. Please try again in a minute.'
+                : reason === '503' ? 'NVIDIA is not configured. Select Qwen in a new chat to run locally.'
+                : 'Nemotron could not finish. Please retry or start a new chat.'
             : reason === 'hash'
               ? 'Model integrity check failed. Retry to download again.'
               : reason === 'empty'
@@ -121,7 +140,7 @@ export function BrowserChat({
       if (output) {
         save(
           [
-            { id: key, turns: result(), updated: Date.now() },
+            { id: key, cloud, turns: result(), updated: Date.now() },
             ...threads.filter((t) => t.id !== key),
           ].slice(0, 30),
         )
@@ -164,7 +183,13 @@ export function BrowserChat({
         <main className="tf-canvas rounded-[20px] w-full flex flex-col h-[85dvh] lg:h-full lg:min-h-0 overflow-hidden">
           <header className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 border-b border-white/10 text-xs">
             <span className="text-emerald-300 font-mono">
-              Qwen2.5 · Browser chat
+               {!current && !busy ? (
+                <select aria-label="Chat model" className="bg-zinc-950 text-emerald-300 max-w-full" value={cloud ? 'cloud' : 'local'}
+                  onChange={e => setCloud(e.target.value === 'cloud')}>
+                  <option value="cloud">Nemotron 3 Ultra · NVIDIA</option>
+                  <option value="local">Qwen2.5 · On device</option>
+                </select>
+              ) : name + (cloud ? ' · NVIDIA' : ' · On device')}
             </span>
             <div className="flex gap-3 items-center">
               <Link href="/">Overview</Link>
@@ -189,15 +214,22 @@ export function BrowserChat({
           <div className="flex-1 overflow-y-auto min-h-0 p-5 lg:px-10">
             <div className="max-w-[760px] mx-auto">
               {!messages.length && (
-                <div className="text-center mt-24">
-                  <h1 className="text-3xl font-semibold mb-4">
-                    How can I help?
-                  </h1>
+                <div className="text-center pt-1 sm:pt-8 lg:pt-[8vh]">
+                  <h1 className="text-2xl sm:text-3xl font-semibold mb-3">How can I help?</h1>
                   <p className="text-sm text-zinc-400 max-w-md mx-auto">
-                    Your messages stay in this browser. The first send downloads
-                    Qwen from Hugging Face (491 MB). No wallet or payment
-                    required.
+                    {cloud ? 'NVIDIA processes your messages and recent context. No model download required.'
+                      : 'Messages stay on this device. The first send downloads Qwen (491 MB).'}
                   </p>
+                  <div className="grid grid-cols-2 gap-2 sm:gap-3 max-w-xl mx-auto mt-4 sm:mt-8">
+                    {starters.map(([title, hint, prompt]) => (
+                      <button type="button" key={title} disabled={busy}
+                        className="tf-starter-card p-3 sm:p-4 text-left"
+                        onClick={() => { setInput(prompt); box.current?.focus() }}>
+                        <span className="block text-sm text-white font-medium">{title}</span>
+                        <span className="block text-xs text-zinc-400 mt-1">{hint}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
               {messages.map((m, i) => (
@@ -210,7 +242,7 @@ export function BrowserChat({
                   }
                 >
                   {m.role === 'assistant' && (
-                    <div className="text-xs text-zinc-400 mb-2">Qwen2.5</div>
+                    <div className="text-xs text-zinc-400 mb-2">{name}</div>
                   )}
                   <div className="whitespace-pre-wrap break-words text-[15px] leading-7">
                     {m.content}
@@ -234,8 +266,8 @@ export function BrowserChat({
                 maxLength={3000}
                 value={input}
                 readOnly={busy}
-                placeholder="Message Qwen…"
-                aria-label="Message Qwen"
+                placeholder={`Message ${name}…`}
+                aria-label={`Message ${name}`}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (
@@ -269,6 +301,7 @@ export function BrowserChat({
             <p className="text-xs mt-3 text-center text-zinc-500">
               {privateMode
                 ? 'Browser storage unavailable. Chats may be lost on refresh.'
+                : cloud ? 'Recent messages go to NVIDIA. Up to 30 chats saved in this browser.'
                 : 'Last 30 chats saved on this device. Long chats use recent context.'}
             </p>
           </div>
@@ -277,7 +310,7 @@ export function BrowserChat({
       <aside className="tf-inspector lg:w-[300px] xl:w-[344px] p-5">
         <h2 className="text-base font-semibold">Stellar testnet proofs</h2>
         <p className="text-sm text-zinc-400 mt-2 mb-5">
-          These are recorded sessions. Your browser chat is unmetered and
+          These are recorded sessions. Chat is unmetered and
           creates no transactions.
         </p>
         {proofs.map((r) => (

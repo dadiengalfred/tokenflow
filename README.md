@@ -4,11 +4,11 @@
 
 **What should an AI provider collect when the user stops a response?** TokenFlow lets the buyer authorize small batches of verified output. A Stellar payment channel holds the deposit while the response streams. The merchant settles the latest accepted total and the buyer recovers the balance.
 
-**[Visit the live website](https://tokenflow-delta.vercel.app/)** · **[Chat with Qwen](https://tokenflow-delta.vercel.app/dashboard)** · [Watch the recorded payment](https://dadiengalfred.github.io/tokenflow/) · [Check the math](#4-payment-math-and-verification) · [Verify the archive](#10-quickstart-offline-verification--live-reproduction)
+**[Visit the live website](https://tokenflow-delta.vercel.app/)** · **[Chat with Nemotron](https://tokenflow-delta.vercel.app/dashboard)** · [Watch the recorded payment](https://dadiengalfred.github.io/tokenflow/) · [Check the math](#4-payment-math-and-verification) · [Verify the archive](#10-quickstart-offline-verification--live-reproduction)
 
-**Try the live chat.** Qwen runs in your browser without a wallet or API key. The first message downloads about 491 MB. Chat is unmetered. The Stellar receipts in the side panel come from separate recorded sessions.
+**Try the live chat.** New conversations use NVIDIA Nemotron 3 Ultra with no model download. Choose a starter card to draft a prompt or type your own. The hosted chat creates no Stellar transactions. Receipts in the side panel are separate recorded sessions.
 
-[![Live TokenFlow chat showing Qwen writing an ocean poem and naming it Ocean Dawn in the next reply](docs/images/browser-chat.png)](https://tokenflow-delta.vercel.app/dashboard)
+[![TokenFlow with Nemotron 3 Ultra selected and four editable prompt starters](docs/images/new-chat.png)](https://tokenflow-delta.vercel.app/dashboard)
 
 **Stellar testnet only.** The banner shows a [Qwen cancellation](https://stellar.expert/explorer/testnet/tx/0f4a6622f1772d173e5109a4fa83ff64d8869dcebb61af446d5d1748f13367a5). The public recording shows a separate session with 68 generated tokens and 50 acknowledged. Network fees are additional in both cases.
 
@@ -484,15 +484,15 @@ Generated, received and billed count tokens. All money columns use test XLM. NVI
 
 **[Start a conversation](https://tokenflow-delta.vercel.app/dashboard)**
 
-1. Type a message and press **Enter**. Use **Shift+Enter** for a new line. On first use, TokenFlow downloads Qwen from Hugging Face, verifies its hash and caches it when storage allows.
-2. Ask another question in the same thread. Qwen uses recent messages for context. Choose **Stop** to interrupt a reply.
-3. Choose **New Chat** to start fresh. Select an earlier conversation in the sidebar to resume it.
+1. Choose **Build an app**, **Explain a concept**, **Write a message** or **Plan a project**. Edit the draft before pressing **Enter**. Use **Shift+Enter** for a new line.
+2. Ask another question in the same thread. Choose **Stop** to interrupt a reply.
+3. Choose **New Chat** to bring back the four starters. Select a conversation in the sidebar to resume it with its original model.
 
-![A new chat with an empty composer, the saved ocean poem conversation on the left and recorded Stellar proofs on the right](docs/images/new-chat.png)
+![Nemotron recalling the project name Aurora in a second reply](docs/images/browser-chat.png)
 
-Prompts stay on your device. This browser profile saves up to 30 conversations, so anyone sharing it can read them. Response speed depends on your CPU and available memory.
+**Privacy and storage.** Cloud chat sends your prompt and recent conversation through TokenFlow to NVIDIA. Avoid sensitive data. For local inference, select **Qwen2.5** before sending the first message. Qwen downloads about 491 MB from Hugging Face on first use. Its prompts stay on your device. The browser saves up to 30 conversations across both modes. Anyone sharing that browser profile can read them.
 
-Choose **View replay** to inspect a recorded Stellar session. Choose **Chat with Qwen** to return to your conversation. The [standalone recording](https://dadiengalfred.github.io/tokenflow/) also works without a model download.
+Choose **View replay** to inspect a recorded Stellar session. Choose **Back to chat** to return. The [standalone recording](https://dadiengalfred.github.io/tokenflow/) also works without a model download.
 
 **Local testnet walkthrough**. Open the [workspace](web/pages/dashboard.tsx) at `http://127.0.0.1:3064/dashboard` after completing the local setup below. **Fund & send** creates a new testnet session.
 

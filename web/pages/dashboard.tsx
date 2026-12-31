@@ -752,7 +752,7 @@ export default function DashboardPage() {
           value={prompt}
           placeholder={
             isHosted
-              ? 'Recorded proof · Choose New Chat to talk to Qwen'
+              ? 'Recorded proof · Choose New Chat to start chatting'
               : 'Ask me anything… (billed in verified batches of up to 25 tokens)'
           }
           onChange={(e) => setPrompt(e.target.value)}
@@ -1024,7 +1024,7 @@ export default function DashboardPage() {
                 </strong>
                 Verified Stellar Testnet proofs. Run locally on 127.0.0.1:3064 for live signing.
               </span>
-              <button onClick={()=>{handleNewChat();setBlankChat(false)}} className="font-mono text-zinc-200 hover:text-white whitespace-nowrap">Chat with Qwen →</button>
+              <button onClick={()=>{handleNewChat();setBlankChat(false)}} className="font-mono text-zinc-200 hover:text-white whitespace-nowrap">Back to chat →</button>
             </div>
           ) : null}
 
