@@ -279,3 +279,8 @@ body {
   outline: 2px solid rgba(255, 255, 255, 0.7);
   outline-offset: 2px;
 }
+
+/* The rounded composer already indicates focus via :focus-within. */
+.tf-composer textarea:focus {
+  outline: none;
+}
